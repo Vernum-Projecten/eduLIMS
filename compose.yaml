@@ -207,7 +207,7 @@ services:
   # firewall allow-list (ADR 0013, docs/deployment.md, "The MLLP port").
   # FerroBRIDGE commits the results to FerroEHR.
   ferrobridge:
-    image: ghcr.io/ferrohealth/ferrobridge:0.0.24@sha256:6e14c783955da9ecd5683fbe781542580e2ebae18d0f4c07e888a1c086e05e59
+    image: ghcr.io/ferrohealth/ferrobridge:0.0.32@sha256:f747a68c50559a5daa089a26d90a2422295e9054045ae195c5c362cae2b263a6
     restart: unless-stopped
     depends_on:
       ferroehr:
