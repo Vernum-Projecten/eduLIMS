@@ -12,11 +12,23 @@ function catalogueKeys(path: string): string[] {
   return Object.keys(catalogue).filter((key) => !key.startsWith("$"));
 }
 
-/** Returns every `m.<key>` reference and every snake_case string literal in the application code. */
+/**
+ * Returns every `m.<key>` reference and every snake_case string literal in the application code,
+ * untracked files included, so a new file not yet staged counts (#448).
+ */
 function referencedNames(): Set<string> {
   const out = execFileSync(
     "git",
-    ["grep", "-h", "-o", "-E", String.raw`m\.[a-zA-Z0-9_]+|"[a-z0-9_]+"`, "--", "src"],
+    [
+      "grep",
+      "--untracked",
+      "-h",
+      "-o",
+      "-E",
+      String.raw`m\.[a-zA-Z0-9_]+|"[a-z0-9_]+"`,
+      "--",
+      "src",
+    ],
     {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
