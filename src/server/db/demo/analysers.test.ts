@@ -3,10 +3,12 @@
 
 import type { Kysely } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultSpec } from "../../../../tests/fixtures/gen5/xlsx-builder.ts";
 import type { DB } from "../schema.gen.ts";
 import { createTestDb } from "../test-db.ts";
 import { DEMO_ANALYSERS, seedDemoAnalysers } from "./analysers.ts";
+
+// NOTE: #159 keeps tests/ out of src/; this is readerSerialNumber of defaultSpec in the Gen5 fixtures.
+const FIXTURE_READER = "EX000001";
 
 const epochSerials = DEMO_ANALYSERS.filter((a) => a.route === "excel_upload").map(
   (a) => a.serialNumber,
@@ -40,7 +42,7 @@ describe("seedDemoAnalysers (B3, #35)", () => {
     for (const analyser of DEMO_ANALYSERS) {
       expect([
         analyser.serialNumber.includes("DEMO"),
-        analyser.serialNumber === defaultSpec().readerSerialNumber,
+        analyser.serialNumber === FIXTURE_READER,
       ]).toContain(true);
     }
   });
@@ -50,6 +52,6 @@ describe("seedDemoAnalysers (B3, #35)", () => {
   });
 
   it("registers the reader of the invented Gen5 exports, so a demo upload is accepted (S4)", () => {
-    expect(epochSerials).toContain(defaultSpec().readerSerialNumber);
+    expect(epochSerials).toContain(FIXTURE_READER);
   });
 });
