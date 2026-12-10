@@ -22,6 +22,15 @@ export const MAX_SIGNIFICANT_DIGITS = 17;
 /** The lexical form of `xsd:double` without `INF` and `NaN`, which no well or header may hold. */
 const DOUBLE = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
 
+/** Returns `digits` without its leading and trailing zeros, in one linear pass. */
+function trimZeros(digits: string): string {
+  let start = 0;
+  while (digits[start] === "0") start += 1;
+  let end = digits.length;
+  while (end > start && digits[end - 1] === "0") end -= 1;
+  return digits.slice(start, end);
+}
+
 /** Returns the decimal `x` in plain notation, from its shortest round-trip form. */
 export function plainDecimal(x: number): string {
   const shortest = String(Object.is(x, -0) ? 0 : x);
@@ -43,11 +52,10 @@ export function plainDecimal(x: number): string {
  */
 export function readCellNumber(raw: string): CellNumber | undefined {
   if (!DOUBLE.test(raw)) return undefined;
-  const mantissa = raw
-    .replace(/^[+-]/, "")
-    .replace(/[eE].*$/, "")
-    .replace(".", "");
-  const significant = mantissa.replace(/^0+/, "").replace(/0+$/, "");
+  const unsigned = raw.replace(/^[+-]/, "");
+  const exponentAt = unsigned.search(/[eE]/);
+  const mantissa = (exponentAt === -1 ? unsigned : unsigned.slice(0, exponentAt)).replace(".", "");
+  const significant = trimZeros(mantissa);
   if (significant.length > MAX_SIGNIFICANT_DIGITS) return undefined;
   const value = Number(raw);
   if (!Number.isFinite(value)) return undefined;

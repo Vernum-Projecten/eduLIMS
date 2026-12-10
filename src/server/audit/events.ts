@@ -356,11 +356,12 @@ export const auditEventSchema = z
  */
 export function toReasonCode(code: unknown): string | undefined {
   if (typeof code !== "string") return undefined;
-  const reason = code
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 64);
+  const snake = code.toLowerCase().replace(/[^a-z0-9_]+/g, "_");
+  let start = 0;
+  while (snake[start] === "_") start += 1;
+  let end = snake.length;
+  while (end > start && snake[end - 1] === "_") end -= 1;
+  const reason = snake.slice(start, end).slice(0, 64);
   return REASON_CODE.test(reason) ? reason : undefined;
 }
 

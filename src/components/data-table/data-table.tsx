@@ -91,7 +91,7 @@ export function DataTable<TData extends RowData>({
       <section
         aria-labelledby={captionId}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (WCAG 2.1.1).
-        tabIndex={0}
+        tabIndex={0} // NOSONAR: a scrollable region must be keyboard reachable (WCAG 2.1.1)
         className={cn(SCROLL_CONTAINER, fill && FILL_SCROLL)}
       >
         <Table

@@ -50,7 +50,7 @@ const CONTRIBUTION_NAMESPACE = "0b241ba5-f50e-4087-bd35-6eea1e04e11c";
 export function uuidV5(namespace: string, name: string): string {
   const hex = namespace.replaceAll("-", "");
   if (!/^[0-9a-f]{32}$/i.test(hex)) throw new RangeError("the namespace is not a UUID");
-  const digest = createHash("sha1")
+  const digest = createHash("sha1") // NOSONAR: RFC 9562 §5.5 mandates SHA-1 for a version 5 UUID
     .update(Buffer.from(hex, "hex"))
     .update(Buffer.from(name, "utf8"))
     .digest();

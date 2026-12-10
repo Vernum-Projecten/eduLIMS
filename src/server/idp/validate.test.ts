@@ -92,6 +92,16 @@ describe("issuer origins (SSRF, ASVS V1.3.6)", () => {
     expect(embeddedIpv4("2606:2800:21f:cb07:6820:80da:af6b:8b2c")).toBeNull();
   });
 
+  it("reads a dotted IPv4 tail after the last colon", () => {
+    expect(embeddedIpv4("::ffff:127.0.0.1")).toBe("127.0.0.1");
+    expect(embeddedIpv4("64:ff9b::93.184.215.14")).toBe("93.184.215.14");
+    expect(embeddedIpv4("::FFFF:10.1.2.3%eth0")).toBe("10.1.2.3");
+    expect(embeddedIpv4("2606:2800:21f:cb07:6820:80da:93.184.215.14")).toBeNull();
+    expect(embeddedIpv4(`::ffff:${"1.".repeat(50_000)}1`)).toBeNull();
+    expect(isPrivateAddress("::ffff:10.1.2.3")).toBe(true);
+    expect(isPrivateAddress("::ffff:93.184.215.14")).toBe(false);
+  });
+
   it.each([
     "93.184.215.14",
     "2606:2800:21f:cb07:6820:80da:af6b:8b2c",

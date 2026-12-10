@@ -35,7 +35,7 @@ function withCells(change: (cells: Cells) => void): Uint8Array {
 
 function gridCells(cells: Cells): void {
   for (const ref of [...cells.keys()]) {
-    const row = Number(/[0-9]+$/.exec(ref)?.[0] ?? 0);
+    const row = Number(/^[A-Z]+([0-9]+)$/.exec(ref)?.[1] ?? 0);
     if (row >= 24) cells.delete(ref);
   }
 }

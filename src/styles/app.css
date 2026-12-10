@@ -8,11 +8,14 @@
 /* Dark applies with `<html class="dark">`, and with no theme class when the system prefers dark
    (the "system" choice, src/lib/theme.ts), so the server renders either without a script. */
 @custom-variant dark {
-  &:where(.dark, .dark *) {
+  /* NOSONAR: Tailwind 4 @custom-variant supplies the root */ &:where(.dark, .dark *) {
     @slot;
   }
   @media (prefers-color-scheme: dark) {
-    &:where(:root:not(.light, .dark), :root:not(.light, .dark) *) {
+    /* NOSONAR: Tailwind 4 @custom-variant supplies the root */ &:where(
+      :root:not(.light, .dark),
+      :root:not(.light, .dark) *
+    ) {
       @slot;
     }
   }

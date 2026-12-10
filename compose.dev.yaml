@@ -58,18 +58,18 @@ services:
     # the container is recreated.
     command: ["postgres", "-c", "max_connections=300"]
     environment:
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: postgres # NOSONAR: public development-only password
       PG_INIT_USER: ferroehr
-      PG_INIT_PASSWORD: ferroehr
+      PG_INIT_PASSWORD: ferroehr # NOSONAR: public development-only password
       PG_INIT_DB: ferroehr
       EDULIMS_DB_USER: edulims
-      EDULIMS_DB_PASSWORD: edulims
+      EDULIMS_DB_PASSWORD: edulims # NOSONAR: public development-only password
       EDULIMS_DB_NAME: edulims
       # The read-only role the Postgres MCP server connects as
       # (EDULIMS_MCP_PG* in .env.example). Development only: compose.yaml
       # creates no such role.
       EDULIMS_READONLY_USER: edulims_readonly
-      EDULIMS_READONLY_PASSWORD: edulims_readonly
+      EDULIMS_READONLY_PASSWORD: edulims_readonly # NOSONAR: public development-only password
     ports:
       - "127.0.0.1:${EDULIMS_DEV_DB_PORT:-5432}:5432"
     volumes:

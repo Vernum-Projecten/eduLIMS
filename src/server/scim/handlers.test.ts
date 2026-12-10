@@ -150,5 +150,9 @@ describe("the SCIM section", () => {
 
   it("builds the endpoint from BETTER_AUTH_URL with or without a trailing slash", () => {
     expect(scimEndpoint("http://localhost:3000")).toBe("http://localhost:3000/api/auth/scim/v2");
+    expect(scimEndpoint("http://localhost:3000/")).toBe("http://localhost:3000/api/auth/scim/v2");
+    expect(scimEndpoint("https://lims.example.test/app//")).toBe(
+      "https://lims.example.test/app/api/auth/scim/v2",
+    );
   });
 });

@@ -233,7 +233,7 @@ jobs:
       - name: Create the eduLIMS role and the test databases
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-        run: |
+        run: | # NOSONAR: the password is random per run, never hard-coded
           set -euo pipefail
           # The edulims role's password, new for each run and masked in the log.
           EDULIMS_DB_PASSWORD="$(openssl rand -hex 24)"
@@ -316,7 +316,7 @@ jobs:
       - name: Create the eduLIMS role and the test databases
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-        run: |
+        run: | # NOSONAR: the password is random per run, never hard-coded
           set -euo pipefail
           # The edulims role's password, new for each run and masked in the log.
           EDULIMS_DB_PASSWORD="$(openssl rand -hex 24)"

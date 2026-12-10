@@ -26,12 +26,16 @@ export function context(overrides: Partial<JoinContext> = {}): JoinContext {
   return { now: NOW, clientIp: CLIENT_IP, key, limits: LIMITS, ...overrides };
 }
 
+/** The code settings of {@link codeOf} when a test gives none. */
+const CODE_SETTINGS = { validDays: 7, maxUses: 30 } as const;
+type CodeSettings = { readonly validDays: number; readonly maxUses: number };
+
 /** Turns on the code of `labId` as `teacher` and returns it. */
 export async function codeOf(
   database: Kysely<DB>,
   teacher: SimulationActor,
   labId: string,
-  settings = { validDays: 7, maxUses: 30 },
+  settings: CodeSettings = CODE_SETTINGS,
   codeKey = key,
 ): Promise<string> {
   const enabled = await enableJoinCode(database, teacher, { labId, ...settings }, NOW, codeKey);
@@ -40,10 +44,7 @@ export async function codeOf(
 }
 
 /** The world of test-helpers.ts with the code of its first lab (`labId`) turned on. */
-export async function worldWithCode(
-  database: Kysely<DB>,
-  settings = { validDays: 7, maxUses: 30 },
-) {
+export async function worldWithCode(database: Kysely<DB>, settings: CodeSettings = CODE_SETTINGS) {
   const w = await world(database);
   return { ...w, code: await codeOf(database, w.teacher, w.labId, settings) };
 }

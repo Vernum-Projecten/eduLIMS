@@ -34,7 +34,7 @@ import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 
-O = "http://schemas.openehr.org/v1"
+O = "http://schemas.openehr.org/v1"  # NOSONAR: an XML namespace name, never fetched
 XSI = "http://www.w3.org/2001/XMLSchema-instance"
 XSD = "http://www.w3.org/2001/XMLSchema"
 NS = {"o": O}
