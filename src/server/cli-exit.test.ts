@@ -5,8 +5,9 @@
 // `docker compose run`, and `pnpm db:reset` chains it, so an open handle would hang both.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { testDatabaseUrl } from "./db/test-db.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { baseTestDatabaseUrl } from "./db/test-db.ts";
+import { createRunDatabase, dropRunDatabase, newRunId } from "./db/test-run-database.ts";
 
 const CLI = join(import.meta.dirname, "cli.ts");
 
@@ -41,20 +42,30 @@ function runCli(args: readonly string[], databaseUrl: string): Promise<CliRun> {
 }
 
 describe("the host CLI exits when its command is done (#378)", () => {
+  // NOTE: #378; `migrate` seeds the starter catalogue into an empty catalogue, so it runs on a
+  // database of its own, never the worker's, whose catalogue tests expect an empty one.
+  let databaseUrl = "";
+  beforeAll(async () => {
+    databaseUrl = await createRunDatabase(baseTestDatabaseUrl(), newRunId());
+  });
+  afterAll(async () => {
+    if (databaseUrl !== "") await dropRunDatabase(baseTestDatabaseUrl(), databaseUrl);
+  });
+
   it("exits 0 within a second of its last line after migrate", async () => {
-    const run = await runCli(["migrate"], testDatabaseUrl());
+    const run = await runCli(["migrate"], databaseUrl);
     expect(run.code, run.output).toBe(0);
     expect(run.tail).toBeLessThan(EXIT_AFTER_LAST_LINE_MS);
   }, 30_000);
 
   it("exits 0 within a second of its last line after prune", async () => {
-    const run = await runCli(["prune"], testDatabaseUrl());
+    const run = await runCli(["prune"], databaseUrl);
     expect(run.code, run.output).toBe(0);
     expect(run.tail).toBeLessThan(EXIT_AFTER_LAST_LINE_MS);
   }, 30_000);
 
   it("exits 2 at once for an unknown command", async () => {
-    const run = await runCli(["no-such-command"], testDatabaseUrl());
+    const run = await runCli(["no-such-command"], databaseUrl);
     expect(run.code).toBe(2);
     expect(run.tail).toBeLessThan(EXIT_AFTER_LAST_LINE_MS);
   }, 30_000);
