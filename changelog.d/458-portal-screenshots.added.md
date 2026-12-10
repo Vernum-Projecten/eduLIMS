@@ -1,0 +1,1 @@
+- The documentation has a tour of the Student, Teacher and Admin portals in screenshots (`docs/screens.md`), made from the invented demo set with `pnpm docs:screenshots` and renewed at every release.

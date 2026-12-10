@@ -193,6 +193,8 @@ The sources in this repository:
 - [Requirements](docs/requirements.md) (working draft, still under discussion): functional requirements S1 to S16, D1
   to D15 and B1 to B5, the quality requirements, the risks, the dashboard
   measures and the open questions, each with a stable ID.
+- [The screens](docs/screens.md): a tour of the Student, Teacher and Admin
+  portals in screenshots of the demo set.
 - [The LIMS workflow](docs/lims-workflow.md): how the work of a lab travels
   from the paper request form to the patient's record and the dashboard.
 - [Test strategy](docs/test-strategy.md) and the Definition of Done.

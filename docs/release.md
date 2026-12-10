@@ -60,8 +60,20 @@ Pushing the tag `vX.Y.Z` starts `.github/workflows/release.yml`:
    `date-released` in `CITATION.cff` (it adds `date-released` on the first
    cut), and `version`, `publication_date` and the `isSupplementTo` link to
    `.../tree/vX.Y.Z` in `.zenodo.json`. Run `bash scripts/checks/citation.sh`
-   to confirm the three files agree. Review `CHANGELOG.md`, commit as
-   `chore(release): vX.Y.Z`, open the pull request and merge it through the
+   to confirm the three files agree. Renew the screenshots of
+   `docs/screens.md` on the same branch:
+
+   ```sh
+   pnpm docs:screenshots
+   git diff --stat docs/screenshots/
+   bash scripts/checks/screenshots.sh
+   ```
+
+   Look at every changed image before you commit it: it shows the screen as
+   the release ships it, and only the invented demo set (Q-PRIV-4). A new or
+   retired screen changes `tests/screenshots/portals.spec.ts` and
+   `docs/screens.md` together. Review `CHANGELOG.md`, commit as
+   `chore(release): vX.Y.Z` with the renewed screenshots, open the pull request and merge it through the
    queue. The citation metadata must be right before the tag: Zenodo archives
    the tagged tree with `.zenodo.json` as it is at that commit, and the
    archived files can never be changed.
@@ -224,6 +236,7 @@ a reusable workflow can only narrow the permissions its caller grants.
 | Script | Does |
 |---|---|
 | `scripts/release/version.sh` | sets or checks the version in `package.json`, `CITATION.cff` and `.zenodo.json`, with the release date and the tag link |
+| `scripts/checks/screenshots.sh` | holds `docs/screens.md` and `docs/screenshots/` to each other |
 | `scripts/checks/citation.sh` | validates `CITATION.cff` and holds it, `.zenodo.json` and `package.json` to each other |
 | `scripts/release/changelog.sh` | checks fragments, previews and assembles `CHANGELOG.md`, prints a version's notes |
 | `scripts/release/plan.sh` | every release fact, and the release notes |
