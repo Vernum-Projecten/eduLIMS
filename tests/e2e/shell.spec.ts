@@ -104,18 +104,19 @@ test("a signed-in visitor of the home page goes to their portal", async ({ page 
   await expect(page).toHaveURL(/\/teacher$/);
 });
 
-test("a section shows its coming-soon state, and the breadcrumb and title follow", async ({
-  page,
-}) => {
+test("a section shows its page, and the breadcrumb and title follow", async ({ page }) => {
   await signInAs(page, "student");
   const nav = page.getByRole("navigation", { name: "Main menu" });
-  // NOTE: #273; the coming-soon state needs a section that is still a placeholder (#152 builds it).
   await nav.getByRole("link", { name: "Upload" }).click();
 
   await expect(page).toHaveURL(/\/student\/upload$/);
   await expect(page).toHaveTitle("Upload | Student portal | eduLIMS");
   await expect(page.getByRole("heading", { level: 1, name: "Upload" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Coming soon" })).toBeVisible();
+  await expect(
+    page.getByText(
+      "Upload the Gen5 export of the Epoch 2 and link its wells to your lab's samples.",
+    ),
+  ).toBeVisible();
   await expect(nav.getByRole("link", { name: "Upload" })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
     "aria-current",

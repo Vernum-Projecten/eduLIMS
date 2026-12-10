@@ -57,8 +57,8 @@ function serverModules(dir = join(".output", "server")): string[] {
 
 /**
  * The path the build gave `uploadGen5Fn`, read from the server bundle `pnpm start` serves. The
- * function has no screen yet, so the bundler may place it in any chunk, and Start adds `_<n>` to an
- * id it has already handed out; both are accepted.
+ * bundler may place the function in any chunk, and Start adds `_<n>` to an id it has already handed
+ * out; both are accepted.
  */
 function uploadFnPath(): string {
   const pattern = /id:\s*"([0-9a-f]{64}(?:_\d+)?)",\s*name:\s*"uploadGen5Fn"/;
