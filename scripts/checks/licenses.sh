@@ -31,7 +31,7 @@ usage() {
 
 # allowed <id>: the identifier is on the list.
 allowed() {
-  grep -v '^#' "$ALLOW" | grep -qxF -- "$1"
+  grep -qxF -- "$1" < <(grep -v '^#' "$ALLOW")
 }
 
 # passes <expression>: the SPDX expression holds under the list.

@@ -77,7 +77,7 @@ fi
 # Deleting main or master on a remote is never allowed: `git push origin
 # :main`, `--delete main`, or `-d main`, and a mirror push, which can delete
 # every remote branch.
-if printf '%s' "$cmd" | grep -qE 'git[[:space:]]+push[^;|&]*([[:space:]]:(refs/heads/)?(main|master)([[:space:]]|$)|--delete[^;|&]*[[:space:]](main|master)([[:space:]]|$)|[[:space:]]-d[[:space:]][^;|&]*(main|master)([[:space:]]|$)|--mirror)'; then
+if grep -qE 'git[[:space:]]+push[^;|&]*([[:space:]]:(refs/heads/)?(main|master)([[:space:]]|$)|--delete[^;|&]*[[:space:]](main|master)([[:space:]]|$)|[[:space:]]-d[[:space:]][^;|&]*(main|master)([[:space:]]|$)|--mirror)' <<<"$cmd"; then
   echo "BLOCKED: deleting main or master on a remote, or a mirror push, is forbidden (CLAUDE.md hard rule)." >&2
   exit 2
 fi
@@ -87,36 +87,36 @@ fi
 # `refs/heads/main`, `origin main`, and `HEAD:main` all hit) and never as raw
 # substrings of the command line, which would falsely block a feature branch
 # whose name merely CONTAINS a protected name.
-if printf '%s' "$cmd" | grep -qE 'git[[:space:]]+push[^;|&]*(--force([^-]|$)|--force-with-lease|[[:space:]]-f([[:space:]]|$)|[[:space:]]\+[[:alnum:]])'; then
-  if printf '%s' "$cmd" | grep -qE '(^|[[:space:]:/+])(main|master)([[:space:]]|$|["'"'"';&|])'; then
+if grep -qE 'git[[:space:]]+push[^;|&]*(--force([^-]|$)|--force-with-lease|[[:space:]]-f([[:space:]]|$)|[[:space:]]\+[[:alnum:]])' <<<"$cmd"; then
+  if grep -qE '(^|[[:space:]:/+])(main|master)([[:space:]]|$|["'"'"';&|])' <<<"$cmd"; then
     echo "BLOCKED: force-push touching main or master is forbidden (CLAUDE.md hard rule)." >&2
     exit 2
   fi
-  if ! printf '%s' "$cmd" | grep -qE '(feat|fix|chore|docs|refactor|perf|test|ci|build|release)/'; then
+  if ! grep -qE '(feat|fix|chore|docs|refactor|perf|test|ci|build|release)/' <<<"$cmd"; then
     echo "BLOCKED: bare force-push refused. Force-push (prefer --force-with-lease) only an explicit conventional-type branch (feat/, fix/, chore/, docs/, refactor/, perf/, test/, ci/, build/, release/)." >&2
     exit 2
   fi
 fi
 
 # Never delete the licence or the working discipline.
-if printf '%s' "$cmd" | grep -qE '(^|[;&|[:space:]])(git[[:space:]]+rm|rm)[^;|&]*(LICENSE|CLAUDE\.md)([[:space:]]|$|["'"'"';&|])'; then
+if grep -qE '(^|[;&|[:space:]])(git[[:space:]]+rm|rm)[^;|&]*(LICENSE|CLAUDE\.md)([[:space:]]|$|["'"'"';&|])' <<<"$cmd"; then
   echo "BLOCKED: LICENSE (Apache-2.0, the project licence) and CLAUDE.md (the working discipline) must not be deleted." >&2
   exit 2
 fi
 
 # The Compose stack holds both databases (eduLIMS and FerroEHR) in volumes:
 # removing the volumes or dropping a database loses them.
-if printf '%s' "$cmd" | grep -qE '(docker|podman)([[:space:]]+|-)compose[^;|&]*[[:space:]]down[^;|&]*([[:space:]]-v([[:space:]]|$)|--volumes)|(docker|podman)[[:space:]]+volume[[:space:]]+(rm|prune)|(docker|podman)[[:space:]]+system[[:space:]]+prune[^;|&]*--volumes|(^|[;&|[:space:]])dropdb[[:space:]]'; then
+if grep -qE '(docker|podman)([[:space:]]+|-)compose[^;|&]*[[:space:]]down[^;|&]*([[:space:]]-v([[:space:]]|$)|--volumes)|(docker|podman)[[:space:]]+volume[[:space:]]+(rm|prune)|(docker|podman)[[:space:]]+system[[:space:]]+prune[^;|&]*--volumes|(^|[;&|[:space:]])dropdb[[:space:]]' <<<"$cmd"; then
   echo "BLOCKED: this removes the database volumes or drops a database. Ask the owner first; to reset local data, say so and let the owner run it." >&2
   exit 2
 fi
-if printf '%s' "$cmd" | grep -qiE 'drop[[:space:]]+(database|schema)[[:space:]]'; then
+if grep -qiE 'drop[[:space:]]+(database|schema)[[:space:]]' <<<"$cmd"; then
   echo "BLOCKED: DROP DATABASE / DROP SCHEMA is not run from a session. Write a migration (.claude/rules/database.md) or ask the owner." >&2
   exit 2
 fi
 
 # Hooks and CI gates are never skipped.
-if printf '%s' "$cmd" | grep -qE 'git[[:space:]]+(commit|push)[^;|&]*[[:space:]]--no-verify|git[[:space:]]+commit[^;|&]*[[:space:]]-n([[:space:]]|$)'; then
+if grep -qE 'git[[:space:]]+(commit|push)[^;|&]*[[:space:]]--no-verify|git[[:space:]]+commit[^;|&]*[[:space:]]-n([[:space:]]|$)' <<<"$cmd"; then
   echo "BLOCKED: --no-verify skips the gates. Fix the failure instead (.claude/rules/testing.md)." >&2
   exit 2
 fi
