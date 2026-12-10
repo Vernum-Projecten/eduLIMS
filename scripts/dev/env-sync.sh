@@ -69,7 +69,7 @@ sync() {
     if grep -qx "$name" <<<"$obsolete_names"; then
       continue
     fi
-    if ! assigned "$target" | grep -qx "$name"; then
+    if ! grep -qx "$name" < <(assigned "$target"); then
       line=$(grep -m1 -E "^[[:space:]]*(export[[:space:]]+)?${name}=" "$example")
       added+=("$name")
       if [[ ${#added[@]} -eq 1 ]]; then
@@ -83,7 +83,7 @@ sync() {
   for entry in "${OBSOLETE[@]}"; do
     name=${entry%%|*}
     reason=${entry#*|}
-    if assigned "$target" | grep -qx "$name"; then
+    if grep -qx "$name" < <(assigned "$target"); then
       tmp=$(mktemp)
       awk -v n="$name" -v r="$reason" '
         $0 ~ "^[[:space:]]*(export[[:space:]]+)?" n "=" { print "# Obsolete (" r "):"; print "# " $0; next }
@@ -128,7 +128,7 @@ self_test() {
   grep -qx '# NODE_ENV=development' "$work/target" || { echo "self-test: obsolete NODE_ENV not commented out" >&2; return 1; }
   grep -q 'mine\|keep\|development' "$work/out" && { echo "self-test: a value was printed" >&2; return 1; }
 
-  sync "$work/target" "$work/example" | grep -q 'already up to date' || { echo "self-test: a second run changed something" >&2; return 1; }
+  grep -q 'already up to date' < <(sync "$work/target" "$work/example") || { echo "self-test: a second run changed something" >&2; return 1; }
 
   rm -f "$work/target"
   sync "$work/target" "$work/example" > /dev/null
