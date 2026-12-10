@@ -1945,6 +1945,7 @@
   "upload_submit": "Uploaden",
   "upload_well_absorbance": "Absorbantie {value}",
   "upload_well_no_sample": "Geen monster",
+  "upload_well_no_sample_short": "Geen",
   "upload_well_no_value": "Geen waarde",
   "upload_well_sample_label": "Monster in well {well}",
   "user_menu_roles": "Rollen",

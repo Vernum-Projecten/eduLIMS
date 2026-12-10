@@ -1945,6 +1945,7 @@
   "upload_submit": "Upload",
   "upload_well_absorbance": "Absorbance {value}",
   "upload_well_no_sample": "No sample",
+  "upload_well_no_sample_short": "None",
   "upload_well_no_value": "No value",
   "upload_well_sample_label": "Sample in well {well}",
   "user_menu_roles": "Roles",
