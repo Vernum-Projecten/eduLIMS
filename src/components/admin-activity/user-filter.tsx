@@ -93,7 +93,7 @@ export function UserFilter({
           />
           <p
             role="status"
-            className="px-2 py-3 text-center text-sm text-muted-foreground empty:hidden"
+            className="px-2 py-3 text-center text-sm text-muted-foreground empty:sr-only"
           >
             {status}
           </p>
