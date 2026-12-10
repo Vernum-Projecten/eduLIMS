@@ -42,6 +42,10 @@ export interface LinkableSample {
   readonly tests: readonly CalculatedTest[];
 }
 
+// NOTE: #461; a compact select, so twelve wells fit side by side on a laptop screen.
+const PLATE_SELECT =
+  "w-full [&_select]:pr-6 [&_select]:pl-1.5 [&_select]:text-xs [&_svg]:right-1.5 [&_svg]:size-3.5";
+
 /** The key of one entered result in the form's values. */
 function resultKey(labNumber: string, testId: string): string {
   return `r${labNumber}_${testId}`;
@@ -233,18 +237,21 @@ export function PlateLinkForm({
           <form.FormErrors />
           <PlateTable
             view={view}
-            renderWell={(well) => (
+            renderWell={(well, absorbanceId) => (
               <form.AppField name={`links.${well}`}>
                 {(field) => (
                   <NativeSelect
                     size="sm"
-                    className="w-full"
+                    className={PLATE_SELECT}
                     aria-label={m.upload_well_sample_label({ well })}
+                    aria-describedby={absorbanceId}
                     value={field.state.value}
                     onBlur={field.handleBlur}
                     onChange={(event) => field.handleChange(event.target.value)}
                   >
-                    <NativeSelectOption value="">{m.upload_well_no_sample()}</NativeSelectOption>
+                    <NativeSelectOption value="">
+                      {m.upload_well_no_sample_short()}
+                    </NativeSelectOption>
                     {samples.map((sample) => (
                       <NativeSelectOption key={sample.labNumber} value={sample.labNumber}>
                         {m.results_sample_option({
@@ -337,7 +344,7 @@ export function LinkedPlate({
         renderWell={(well) => {
           const sample = byWell.get(well);
           return (
-            <span className="text-sm">
+            <span className="break-words text-xs">
               {sample
                 ? m.results_sample_option({
                     sample: sample.sampleNumber,

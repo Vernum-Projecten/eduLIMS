@@ -17,7 +17,8 @@ import { gradientFixture } from "../fixtures/gen5/xlsx-builder.ts";
 import { copyAccount, type TestAccount } from "./accounts";
 import { axe } from "./admin-users-helpers";
 import { devLogin, expectHydrated } from "./fixtures";
-import { inEachLook, OTHER_LOOKS } from "./looks";
+import { ALL_LOOKS, inEachLook, OTHER_LOOKS } from "./looks";
+import { appUrl } from "./run-env";
 import { finishRunning, keepRunning } from "./running-simulation";
 
 /** The serial number in the header of the invented export (`defaultSpec`). */
@@ -277,4 +278,77 @@ test("a bad export by the file input lists what to do (S4)", async ({ page }) =>
   const summary = page.getByRole("alert").filter({ hasText: "The file was not uploaded" });
   await expect(summary).toBeFocused();
   await expect(summary).toContainText("Export the plate from Gen5 again as .xlsx");
+});
+
+// NOTE: #461; a team links 96 wells, so the whole plate fits a laptop screen beside the sidebar.
+test.describe("on a laptop screen of 1440 by 900 (S4, #461)", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the plate shows all 12 columns without a scroll, its focused heading clear of the top bar, axe-clean in light, dark and nl", async ({
+    page,
+  }) => {
+    await devLogin(page, student.email);
+    for (const [theme, locale] of ALL_LOOKS) {
+      // NOTE: #386; a journey of another file may finish this simulation between two looks.
+      await keepRunning(simulationId);
+      await page.context().addCookies([
+        { name: "EDULIMS_THEME", value: theme, url: appUrl() },
+        { name: "EDULIMS_LOCALE", value: locale, url: appUrl() },
+      ]);
+      await page.goto("/student/upload");
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      const nl = locale === "nl";
+      const submit = page.getByRole("button", { name: nl ? "Uploaden" : "Upload", exact: true });
+      await expectHydrated(submit);
+      await page.getByLabel(nl ? "Gen5-export" : "Gen5 export", { exact: true }).setInputFiles({
+        name: "plate.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: Buffer.from(gradientFixture()),
+      });
+      await submit.focus();
+      await page.keyboard.press("Enter");
+      const heading = page.getByRole("heading", {
+        level: 2,
+        name: nl ? "Koppel de wells aan je monsters" : "Link the wells to your samples",
+      });
+      await expect(heading).toBeFocused();
+
+      // The sidebar is open, and the region shows the plate whole: the header of column 12 lies
+      // inside its visible box and nothing is left to scroll.
+      await expect(page.locator('[data-slot="sidebar"][data-state="expanded"]')).toBeVisible();
+      const region = page.getByRole("region", {
+        name: nl ? "Plaat van 8 rijen bij 12 kolommen" : "Plate of 8 rows by 12 columns",
+      });
+      const lastColumn = region.getByRole("columnheader", { name: "12", exact: true });
+      const regionBox = await region.boundingBox();
+      const columnBox = await lastColumn.boundingBox();
+      if (!regionBox || !columnBox) throw new Error("the plate region or column 12 has no box");
+      expect(columnBox.x).toBeGreaterThanOrEqual(regionBox.x);
+      expect(columnBox.x + columnBox.width).toBeLessThanOrEqual(regionBox.x + regionBox.width);
+      expect(
+        await region.evaluate((element) => element.scrollWidth - element.clientWidth),
+      ).toBeLessThanOrEqual(0);
+
+      // The caption reads in full, left-aligned with the table.
+      const table = region.getByRole("table", { name: /450 nm/ });
+      const caption = page.getByText(nl ? /Plaat gelezen bij 450 nm/ : /Plate read at 450 nm/);
+      const captionBox = await caption.boundingBox();
+      const tableBox = await table.boundingBox();
+      if (!captionBox || !tableBox) throw new Error("the caption or the table has no box");
+      expect(Math.abs(captionBox.x - regionBox.x)).toBeLessThanOrEqual(1);
+      expect(captionBox.x + captionBox.width).toBeLessThanOrEqual(tableBox.x + tableBox.width + 2);
+
+      // Each select keeps its name and reads the well's absorbance as its description.
+      await expect(
+        page.getByLabel(nl ? "Monster in well A1" : "Sample in well A1", { exact: true }),
+      ).toHaveAccessibleDescription(nl ? /^Absorbantie / : /^Absorbance /);
+
+      // The focused heading sits below the sticky top bar, not under it.
+      const bar = await page.getByRole("banner").first().boundingBox();
+      const headingBox = await heading.boundingBox();
+      if (!bar || !headingBox) throw new Error("the top bar or the heading has no box");
+      expect(headingBox.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+      await axe(page);
+    }
+  });
 });

@@ -509,6 +509,47 @@ test("the three screens reflow at 320 px without horizontal scrolling (WCAG 1.4.
   }
 });
 
+test("every page of a simulation has one h1, headings in order, and no name larger than its h1 (WCAG 1.3.1, #461)", async ({
+  page,
+}) => {
+  await signInAsTeacher(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/teacher/simulations");
+  const steps = [
+    ["Demo simulation", "Overview"],
+    ["Correct values", "Correct values"],
+    ["Corrections", "Corrections"],
+    ["Settings", "Settings"],
+    ["Labs", "Labs"],
+    ["Lab Aurora", "Lab Aurora"],
+  ] as const;
+  for (const [link, heading] of steps) {
+    const target = page.getByRole("link", { name: link, exact: true }).first();
+    await expectHydrated(target);
+    await target.click();
+    const h1 = page.getByRole("heading", { level: 1, name: heading, exact: true });
+    await expect(h1).toBeVisible();
+    const levels = await page
+      .getByRole("main")
+      .locator("h1, h2, h3, h4, h5, h6")
+      .evaluateAll((elements) => elements.map((element) => Number(element.tagName.slice(1))));
+    expect(
+      levels.filter((level) => level === 1),
+      heading,
+    ).toHaveLength(1);
+    expect(levels[0], heading).toBe(1);
+    for (const [index, level] of levels.entries()) {
+      if (index > 0) expect(level - (levels[index - 1] ?? 1), heading).toBeLessThanOrEqual(1);
+    }
+    // The simulation's name above the navigation is context, not a heading, and never outsizes
+    // the page's h1.
+    const name = page.getByRole("main").getByText("Demo simulation", { exact: true }).first();
+    const fontSize = (locator: typeof h1) =>
+      locator.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+    expect(await fontSize(name), heading).toBeLessThan(await fontSize(h1));
+  }
+});
+
 test("a student who opens the teacher's simulations lands on the Student portal (D11, A01)", async ({
   page,
 }) => {
