@@ -1,0 +1,1 @@
+- The demo set registers the reader of the invented Gen5 exports, so a demo upload of one of them is accepted; the demo Epoch 2 serial numbers carry no hyphens, which no Gen5 export can hold.
