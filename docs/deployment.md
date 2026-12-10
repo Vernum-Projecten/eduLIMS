@@ -1028,7 +1028,10 @@ docker compose run --rm edulims-migrate results requeue --all-failed
 The measurement id is in the activity-log event. Each requeued write gets a
 `lab_result_record_requeued` event (as `system`, ids only), and the app
 container retries it within a minute. A write that has not failed is left as
-it is; an unknown measurement id exits with code 1. Developers run the same
+it is; an unknown measurement id exits with code 1. A requeue keeps the
+write's attempt count, so fix the cause first: a write that fails again
+waits the longer pause of its count, and a `uid_conflict` ends at its next
+failure. Developers run the same
 command with `node src/server/cli.ts results requeue …`.
 
 ## Shipping logs off the host
