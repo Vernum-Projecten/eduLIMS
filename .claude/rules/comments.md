@@ -85,6 +85,10 @@ the budgets below.
   requirement governs this: our own design".
 - `// biome-ignore <rule>: <reason>`: a scoped lint suppression; the reason is
   mandatory (`typescript-style.md`).
+- `NOSONAR: <reason>`, in the file's comment syntax: a SonarCloud finding
+  that is wrong for this line, suppressed at that line only; the reason is
+  mandatory, and the PR lists it (`ai-code-review.md`). Never a file-level or
+  rule-level exclusion.
 - No other marker exists: `FIXME`, `HACK`, `XXX`, `WIP` are banned.
 
 ## Enforcement
