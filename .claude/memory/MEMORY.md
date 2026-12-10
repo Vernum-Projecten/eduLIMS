@@ -82,6 +82,9 @@ adding one, and update it instead of duplicating.
   required check, so check it; owner 2026-11-20
 - [Clean up worktrees](clean-up-worktrees.md): remove each worktree and its
   branches as soon as its PR merges or its agent finishes; owner 2026-11-12
+- [Worktrees in the repository](worktrees-in-repo.md): every worktree goes
+  under `.claude/worktrees/` inside the repository, never as a folder next to
+  it; owner 2026-12-10
 
 ## Stack
 
