@@ -34,7 +34,7 @@ check() {
   # An HTML comment is the template's hint text, so a `Closes #NNN` left in
   # one does not count.
   body="$(printf '%s' "$body" | perl -0pe 's/<!--.*?-->//gs')"
-  if printf '%s\n' "$body" | grep -qiE "(^|[^A-Za-z])${KEYWORDS}:? +${TARGET}"; then
+  if grep -qiE "(^|[^A-Za-z])${KEYWORDS}:? +${TARGET}" <<<"$body"; then
     echo "linked-issue: the description links the issue it closes."
     return 0
   fi
