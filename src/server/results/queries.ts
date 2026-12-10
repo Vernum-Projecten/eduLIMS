@@ -8,7 +8,12 @@
 // accuracy status (Q-SIM-1).
 import "@tanstack/react-start/server-only";
 import { type Kysely, sql } from "kysely";
-import { parseTestSourceKind, type TestSourceKind } from "../../lib/catalogue.ts";
+import {
+  type EpochCalculator,
+  parseEpochCalculator,
+  parseTestSourceKind,
+  type TestSourceKind,
+} from "../../lib/catalogue.ts";
 import {
   type NotOfferedTest,
   type PatientId,
@@ -63,6 +68,8 @@ export interface RequestedTestRow {
   name: string;
   unit: string | null;
   source: TestSourceKind;
+  /** Who calculates the concentration of an Epoch 2 test (D9); `null` for any other source. */
+  calculatedBy: EpochCalculator | null;
   state: RequestedTestState;
   /** The lab's own tolerance in force now, or `null` when it has none (S13). */
   tolerance: ToleranceRef | null;
@@ -155,6 +162,7 @@ async function labResults(db: Kysely<DB>, labId: string): Promise<LabResults> {
         "t.name",
         "t.unit",
         "t.source",
+        "t.epoch_calculated_by",
         "rt.released_at",
         "rt.released_measurement_id",
         sql<string | null>`lt.lower_limit::text`.as("lower"),
@@ -246,6 +254,10 @@ async function labResults(db: Kysely<DB>, labId: string): Promise<LabResults> {
             name: test.name,
             unit: test.unit,
             source: stored(parseTestSourceKind(test.source), "test source"),
+            calculatedBy:
+              test.epoch_calculated_by === null
+                ? null
+                : stored(parseEpochCalculator(test.epoch_calculated_by), "calculated by"),
             state: requestedTestState(own.length, test.released_at !== null),
             tolerance: tolerance
               ? { id: tolerance.id, lower: tolerance.lower, upper: tolerance.upper }
