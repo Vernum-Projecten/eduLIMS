@@ -34,6 +34,7 @@ import * as m0027 from "./0027_gen5_uploads.ts";
 import * as m0028 from "./0028_catalogue_unit_ucum.ts";
 import * as m0029 from "./0029_request_tests_not_offered.ts";
 import * as m0030 from "./0030_one_running_simulation.ts";
+import * as m0031 from "./0031_result_ehr_write_failed.ts";
 
 export const migrations: Record<string, Migration> = {
   "0001_auth": m0001,
@@ -66,6 +67,7 @@ export const migrations: Record<string, Migration> = {
   "0028_catalogue_unit_ucum": m0028,
   "0029_request_tests_not_offered": m0029,
   "0030_one_running_simulation": m0030,
+  "0031_result_ehr_write_failed": m0031,
 };
 
 export const migrationProvider: MigrationProvider = {

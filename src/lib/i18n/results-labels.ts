@@ -56,8 +56,27 @@ export function patientRecordLabel(state: PatientRecordState): string | null {
       return m.results_record_written();
     case "pending":
       return m.results_record_pending();
+    case "failed":
+      return m.results_record_failed();
     case "none":
       return null;
+    default: {
+      const unknown: never = state;
+      return unknown;
+    }
+  }
+}
+
+/** Returns the message of a release, with where its result stands in the patient's record. */
+export function releasedMessage(state: PatientRecordState, test: string): string {
+  switch (state) {
+    case "pending":
+      return m.results_released_record_pending({ test });
+    case "failed":
+      return m.results_released_record_failed({ test });
+    case "written":
+    case "none":
+      return m.results_released({ test });
     default: {
       const unknown: never = state;
       return unknown;

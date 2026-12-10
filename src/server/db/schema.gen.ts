@@ -291,6 +291,7 @@ export interface ResultEhrWrites {
   attempts: Generated<number>;
   contribution_uid: string;
   created_at: Generated<Timestamp>;
+  failed_at: Timestamp | null;
   last_error: string | null;
   lease_id: string | null;
   measurement_id: string;

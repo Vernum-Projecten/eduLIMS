@@ -27,9 +27,10 @@ export function parseMeasurementSource(value: unknown): MeasurementSource | unde
 
 /**
  * Where a released result stands in the patient's record in FerroEHR (#148): `written`, `pending`
- * while eduLIMS retries the write, or `none` for a control request, which has no patient (S16).
+ * while eduLIMS retries the write, `failed` when no retry can write it (#442), or `none` for a
+ * control request, which has no patient (S16).
  */
-export type PatientRecordState = "written" | "pending" | "none";
+export type PatientRecordState = "written" | "pending" | "failed" | "none";
 
 /** The state of a requested test (`docs/lims-workflow.md`, "The states of a requested test"). */
 export type RequestedTestState = "requested" | "measured" | "released";

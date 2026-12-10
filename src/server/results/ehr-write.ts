@@ -4,9 +4,11 @@
 // The released result in the patient's record (S15, #148). Before the release, the patient's EHR
 // must exist, or the release is refused (`ehr_pending`). The release commits a pending
 // `result_ehr_writes` row with it; after the commit eduLIMS writes the Final composition and
-// marks the row written. A write that fails, or runs past its budget, leaves the row pending, and
-// the retry schedule takes it up with a growing pause: never skipped, never reported as written.
-// Each attempt leases its row first and records its outcome under that lease (#382).
+// marks the row written. A write that fails for a reason a retry can change, or runs past its
+// budget, leaves the row pending, and the retry schedule takes it up with a growing pause: never
+// skipped, never reported as written. A write no retry can land ends `failed` with an
+// activity-log row (#442). Each attempt leases its row first and records its outcome under that
+// lease (#382).
 import "@tanstack/react-start/server-only";
 import { type Kysely, sql } from "kysely";
 import { parsePatientId, parseRequestId } from "../../lib/lab-records.ts";
@@ -17,7 +19,7 @@ import {
   parseMeasurementId,
   parseMeasurementSource,
 } from "../../lib/results.ts";
-import { recordCommittedAudit } from "../audit/record.ts";
+import { recordAudit, recordCommittedAudit } from "../audit/record.ts";
 import type { DB } from "../db/schema.gen.ts";
 import { assertStudent } from "../lab-records/access.ts";
 import { ensurePatientEhr, type PatientEhrClient } from "../lab-records/patient-ehr.ts";
@@ -31,10 +33,12 @@ import {
 import { failureCause, logFailure, logSecurityEvent } from "../security-log.ts";
 import { findWorkingStudentLab } from "../simulations/student-access.ts";
 import { done, type ResultsActor, type ResultsResult, refused } from "./access.ts";
+import { classifyWriteError, errorCode, type FailureClass } from "./ehr-write-failure.ts";
 import {
   dueWrites,
   type ResultWriteLease,
   recordFailure,
+  recordFinalFailure,
   recordWritten,
   takeLease,
   writeState,
@@ -50,6 +54,9 @@ export interface ReleasedMeasurementDevice {
 
 /** Where a released result stands in the patient's record, as the release reports it. */
 export type ResultEhrState = PatientRecordState;
+
+/** The outcome of one write: written, pending for the retry schedule, or failed for good. */
+export type ResultWriteOutcome = "written" | "pending" | "failed";
 
 /** What a write needs: the database, the FerroEHR client and the write settings. */
 export interface ResultWriteDeps {
@@ -112,22 +119,24 @@ export async function ensureReleaseEhr(
 
 /**
  * Writes the released result of `measurementId` to the patient's record and returns `written`,
- * or `pending` when it failed or ran past `budgetMs`. It leases the pending row whatever its
- * pause. A write past the budget runs on and records its own outcome; an unexpected error is
- * logged as `ferroehr_result_failed` and leaves it pending.
+ * `pending` when it failed for a reason a retry can change or ran past `budgetMs`, or `failed`
+ * when no retry can land it (#442). It leases the pending row whatever its pause. A write past
+ * the budget runs on and records its own outcome; an unexpected error is logged as
+ * `ferroehr_result_failed` and leaves it pending.
  */
 export async function writeReleasedResult(
   deps: ResultWriteDeps,
   measurementId: MeasurementId,
   options: { budgetMs?: number } = { budgetMs: RESULT_WRITE_BUDGET_MS },
-): Promise<"written" | "pending"> {
+): Promise<ResultWriteOutcome> {
   const attempt = settle(
     measurementId,
     attemptWrite(deps, measurementId, { due: false }).then(async (outcome) => {
       if (outcome !== "not_leased") return outcome;
       const state = await writeState(deps.db, measurementId);
       if (state === undefined) throw new Error(`no result write for measurement ${measurementId}`);
-      return state === "written" ? "written" : "pending";
+      if (state === "written" || state === "failed") return state;
+      return "pending";
     }),
   );
   if (options.budgetMs === undefined) return attempt;
@@ -145,13 +154,13 @@ export async function writeReleasedResult(
 /**
  * Takes up to `limit` pending writes whose pause is over and writes them one by one, each under a
  * lease taken just before its attempt (the retry schedule). A row another run took in the
- * meantime is skipped. Returns how many it wrote and how many stay pending.
+ * meantime is skipped. Returns how many it wrote, how many stay pending and how many failed.
  */
 export async function runPendingResultWrites(
   deps: ResultWriteDeps,
   limit: number = RESULT_WRITE_BATCH,
-): Promise<{ written: number; pending: number }> {
-  const tally = { written: 0, pending: 0 };
+): Promise<Record<ResultWriteOutcome, number>> {
+  const tally = { written: 0, pending: 0, failed: 0 };
   for (const id of await dueWrites(deps.db, limit)) {
     const measurementId = parseMeasurementId(id);
     if (measurementId === null) throw new Error(`result write ${id} has no measurement id`);
@@ -245,7 +254,7 @@ async function attemptWrite(
   deps: ResultWriteDeps,
   measurementId: MeasurementId,
   options: { due: boolean },
-): Promise<"written" | "pending" | "not_leased"> {
+): Promise<ResultWriteOutcome | "not_leased"> {
   const lease = await takeLease(deps.db, measurementId, options);
   if (lease === null) return "not_leased";
   try {
@@ -264,20 +273,24 @@ async function writeUnderLease(
   deps: ResultWriteDeps,
   measurementId: MeasurementId,
   lease: ResultWriteLease,
-): Promise<"written" | "pending"> {
-  const fail = (code: string, error?: LabResultWriteError) =>
-    failed(deps.db, measurementId, lease, code, error);
+): Promise<ResultWriteOutcome> {
+  const fail = (code: string, failure: FailureClass, error?: LabResultWriteError) =>
+    failed(deps.db, measurementId, lease, { code, failure, error });
+  // NOTE: S15; a release is final (migration 0023), so a write whose release is missing or
+  // incomplete stays that way and no retry can land it (#442).
   const row = await loadRelease(deps.db, measurementId);
-  if (!row) return fail("release:missing");
+  if (!row) return fail("release:missing", { class: "permanent", reason: "release_missing" });
   const patientId = row.patient_id === null ? null : parsePatientId(row.patient_id);
   const requestId = parseRequestId(row.request_id);
   if (patientId === null || requestId === null || row.released_at === null) {
-    return fail("release:no_patient");
+    return fail("release:no_patient", { class: "permanent", reason: "release_no_patient" });
   }
   const source = parseMeasurementSource(row.source);
-  if (source === undefined) return fail("release:unknown_source");
+  if (source === undefined) {
+    return fail("release:unknown_source", { class: "permanent", reason: "release_unknown_source" });
+  }
   const ehr = await ensurePatientEhr(deps.db, deps.client, patientId);
-  if (ehr.state === "pending") return fail("ehr_pending");
+  if (ehr.state === "pending") return fail("ehr_pending", { class: "transient" });
   const outcome = await writeFinalLabResult(
     deps.client,
     {
@@ -302,7 +315,9 @@ async function writeUnderLease(
     },
     deps.settings,
   );
-  if (outcome.outcome === "failed") return fail(errorCode(outcome.error), outcome.error);
+  if (outcome.outcome === "failed") {
+    return fail(errorCode(outcome.error), classifyWriteError(outcome.error), outcome.error);
+  }
   // NOTE: #382; a lost lease means another run holds the row and finds this contribution by its
   // uid, so FerroEHR holds the result either way and only the holder records it.
   if (await recordWritten(deps.db, measurementId, lease, outcome.versionUid)) {
@@ -316,36 +331,48 @@ async function writeUnderLease(
   return "written";
 }
 
-/** Returns the log-safe code of a failed write, as `last_error` stores it. */
-export function errorCode(error: LabResultWriteError): string {
-  switch (error.kind) {
-    case "build":
-      return `build:${error.reason}`;
-    case "openehr": {
-      const status = "status" in error.error ? `:${error.error.status}` : "";
-      return `openehr:${error.error.kind}${status}`;
-    }
-    case "uid_conflict":
-    case "foreign_contribution":
-      return error.kind;
-    default: {
-      const unhandled: never = error;
-      return String(unhandled);
-    }
-  }
+/** A failed attempt: the code `last_error` stores, its class, and the error behind it. */
+interface AttemptFailure {
+  code: string;
+  failure: FailureClass;
+  error?: LabResultWriteError | undefined;
 }
 
 /**
- * Records a failed attempt under `lease` with its pause, logs it with ids only when its error
- * code changed, and returns `pending`.
+ * Records a failed attempt under `lease`. A permanent failure ends the row `failed` with an
+ * activity-log row in one transaction and returns `failed`. A transient one is counted with its
+ * pause, logged with ids only when its error code changed, and returns `pending`.
  */
 async function failed(
   db: Kysely<DB>,
   measurementId: MeasurementId,
   lease: ResultWriteLease,
-  code: string,
-  error?: LabResultWriteError,
-): Promise<"pending"> {
+  { code, failure, error }: AttemptFailure,
+): Promise<"pending" | "failed"> {
+  if (failure.class === "permanent") {
+    const ended = await db.transaction().execute(async (trx) => {
+      const ids = await recordFinalFailure(trx, measurementId, lease, code);
+      if (ids === null) return false;
+      // NOTE: #442, B4; the administrators see the final failure with ids and codes only.
+      await recordAudit(trx, {
+        action: "lab_result_record_failed",
+        actor: { type: "system" },
+        outcome: "failure",
+        target: { type: "lab", id: ids.labId },
+        reason: failure.reason,
+        metadata: {
+          simulation_id: ids.simulationId,
+          measurement_id: measurementId,
+          lab_request_id: ids.requestId,
+          test_id: ids.testId,
+          ...(failure.httpStatus === undefined ? {} : { http_status: failure.httpStatus }),
+        },
+      });
+      return true;
+    });
+    // NOTE: #382; a lost lease means another run holds the row and records its outcome.
+    return ended ? "failed" : "pending";
+  }
   if ((await recordFailure(db, measurementId, lease, code)) !== "changed") return "pending";
   const cause = error?.kind === "openehr" && "cause" in error.error ? error.error.cause : undefined;
   logSecurityEvent("error", "ferroehr_result_pending", {

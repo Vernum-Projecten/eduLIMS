@@ -154,6 +154,27 @@ describe("activity log labels (#36)", () => {
     expect(activityReasonLabel("readiness_down")).toBe("FerroBRIDGE not ready");
   });
 
+  it("summarises a result FerroEHR refused for good, with its status (#442)", () => {
+    expect(
+      activityDetails({
+        reason: "http_client_error",
+        provider: null,
+        metadata: { http_status: 422 },
+      }),
+    ).toEqual(["Reason: request not accepted (4xx)", "HTTP status: 422"]);
+    expect(activityReasonLabel("uid_conflict")).toBe(
+      "FerroEHR holds another write under the same id",
+    );
+    expect(activityReasonLabel("foreign_contribution")).toBe(
+      "FerroEHR answered with another write",
+    );
+    expect(activityReasonLabel("release_missing")).toBe("no release names the result");
+    expect(activityReasonLabel("release_no_patient")).toBe("the released result has no patient");
+    expect(activityReasonLabel("release_unknown_source")).toBe(
+      "the result comes from an unknown source",
+    );
+  });
+
   it("summarises an analyser's status and the counts of a retention run", () => {
     expect(
       activityDetails({

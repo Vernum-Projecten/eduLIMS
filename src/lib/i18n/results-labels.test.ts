@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { RESULTS_ACTION_ERRORS } from "@/server/results/access";
 import {
   measurementSourceLabel,
+  patientRecordLabel,
+  releasedMessage,
   releaseVerdict,
   requestedTestStateLabel,
   resultsErrorMessage,
@@ -71,5 +73,24 @@ describe("releaseVerdict (S15; UI review of #374, S4)", () => {
         text: "This value cannot be checked against your tolerance, so it cannot be released. Enter the measurement again.",
       });
     }
+  });
+});
+
+describe("where a released result stands in the patient's record (#148, #442)", () => {
+  it("names each state, and nothing for a control request (S16)", () => {
+    expect(patientRecordLabel("written")).toBe("In the patient's record");
+    expect(patientRecordLabel("pending")).toBe("Not yet: eduLIMS keeps trying");
+    expect(patientRecordLabel("failed")).toBe("Not written: an administrator can see why");
+    expect(patientRecordLabel("none")).toBeNull();
+  });
+
+  it("tells the team after a release, never why a write failed (Q-SIM-1)", () => {
+    expect(releasedMessage("failed", "HbA1c")).toBe(
+      "The result of HbA1c is released. It cannot be written to the patient's record; an administrator can see why.",
+    );
+    expect(releasedMessage("pending", "HbA1c")).toBe(
+      "The result of HbA1c is released. It is not in the patient's record yet; eduLIMS keeps trying.",
+    );
+    expect(releasedMessage("written", "HbA1c")).toBe(releasedMessage("none", "HbA1c"));
   });
 });

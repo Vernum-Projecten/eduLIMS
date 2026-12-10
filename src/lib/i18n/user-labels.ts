@@ -116,6 +116,7 @@ const ACTION_LABELS: Readonly<Record<string, () => string>> = {
   lab_tolerance_set: m.audit_action_lab_tolerance_set,
   lab_measurement_recorded: m.audit_action_lab_measurement_recorded,
   lab_result_released: m.audit_action_lab_result_released,
+  lab_result_record_failed: m.audit_action_lab_result_record_failed,
   test_created: m.audit_action_test_created,
   test_changed: m.audit_action_test_changed,
   test_retired: m.audit_action_test_retired,
