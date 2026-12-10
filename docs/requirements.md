@@ -95,7 +95,7 @@ keeps its row with the status "Dropped".
 | D12 | Mark a request as urgent and set a time target for it; the dashboard shows whether a team met it. | Won't in this iteration | Owner, 2026-11-19: not built yet, and what counts as urgent is not defined yet. eduLIMS only logs the time of entry and the time of release (G-01). Open: O1. | |
 | D13 | Set, per test, how far a result may be from the correct value for green, yellow and red. | Must | *(proposed)* Per test a teacher sets the limit for yellow and the limit for red, each as a percentage of the correct value or as an absolute distance; the dashboard colours a result by them. A value exactly on a limit gets the better colour. | |
 | D15 | Copy a simulation to a new one, with its correct values and without its labs. | Could | *(proposed)* A teacher copies a simulation; the copy has the same correct values and limits and no lab, and changing the copy does not change the original. | |
-| D14 | See the ranking of the teams on time and accuracy. | Won't in this iteration | Owner, 2026-11-19: the ranking rule is not decided and comes in the next iteration. Open: O3. | |
+| D14 | See the ranking of the teams on time and accuracy. | Decided by the owner, 2026-11-20 (#271); no MoSCoW priority set yet | A teacher-only leaderboard on the dashboard (owner, 2026-11-20, #271): the labs ordered by most green, then fewest red, then the shortest median turnaround, then the lab name, each with its position. There is no grade. Students never see a ranking. | |
 | D1 | Create a practical with assignment, protocol, deadline and rubric. | Dropped | Dropped 2026-11-19 with the practical model; a simulation is prepared with D10. | |
 | D2 | Link classes or individual students to a practical. | Dropped | Dropped 2026-11-19 with the practical model. | |
 | D3 | View the measurement results of all students of a practical. | Dropped | Dropped 2026-11-19; replaced by D11. | |
@@ -217,7 +217,7 @@ in [teacher-dashboard.md](teacher-dashboard.md).
 | G-01 | Turnaround time | Time between the entry of a request and the release of its result, both logged on the server clock | per request and per team | Teacher | Decided |
 | G-02 | Urgent within target | Whether an urgent request was released within its time target | per urgent request and per team | Teacher | Not in this iteration (D12, O1) |
 | G-03 | Accuracy | Distance between a released result and the correct value, shown as green, yellow or red by the limits the teacher set (D13) | per released result and per team | Teacher | Decided |
-| G-04 | Ranking | The teams ordered on time and accuracy | per simulation | Teacher; teams open | Not in this iteration (D14, O3) |
+| G-04 | Ranking | The teams ordered by most green, then fewest red, then the shortest median turnaround (G-01), then the lab name | per simulation | Teacher only; students never | Decided by the owner, 2026-11-20 (D14, #271) |
 | K-09 | Analyser usage | Measurements per device per week | per device | Administrator | Proposal |
 
 K-01 to K-08, the KPIs of the grading model, are dropped (2026-11-19). G-01
@@ -227,15 +227,15 @@ a released result with the correct value, which only eduLIMS holds.
 ## Open questions
 
 The owner answered these on #264, or delegated the answer to the maintainer
-on 2026-11-19. O1 (targets and urgent requests) and O3 (the ranking) are held
-for the next iteration. A later owner decision on an issue is newer than this
+on 2026-11-19. O1 (targets and urgent requests) is held for the next
+iteration; the owner answered O3 (the ranking) on #271, 2026-11-20. A later owner decision on an issue is newer than this
 document.
 
 | ID | Question | Status |
 |---|---|---|
 | O1 | What is the time target for an urgent and for a routine request, what counts as urgent, and when does the clock start? | Answered in part, 2026-11-19: the clock starts when the team enters the request and stops at the release (G-01). Held open by the owner: targets and urgent requests; nothing is built for them in this iteration. |
 | O2 | How far from the correct value is yellow, and how far is red? | Answered 2026-11-19: the teacher sets it per test (D13). The form of a limit, decided by the maintainer on the owner's delegation, 2026-11-19: a percentage of the correct value or an absolute distance, the teacher's choice per test; a value exactly on a limit gets the better colour. |
-| O3 | How do time and accuracy combine into a ranking, and do teams see it during a simulation? | Held open by the owner, 2026-11-19: decided in the next iteration; nothing is built for it now. |
+| O3 | How do time and accuracy combine into a ranking, and do teams see it during a simulation? | Answered by the owner, 2026-11-20 (#271): a teacher-only leaderboard on the dashboard, ordered by most green, then fewest red, then the shortest median turnaround; students never see a ranking. |
 | O4 | Which test runs on which analyser, and which results are entered by hand? | Answered 2026-11-19: the Afinion 2 is used (owner). Decided by the maintainer on the owner's delegation, 2026-11-19: per test the teacher sets the source in the test catalogue, the Afinion 2, the Epoch 2 upload or entry by hand (D9). |
 | O5 | How is a well of the Epoch export linked to a sample, and who calculates the concentration? | Answered 2026-11-19: eduLIMS loads the values and shows the plate; the team links wells to samples; per test the teacher chooses whether the team calculates the concentration or eduLIMS does (D9, S4). When eduLIMS calculates, it subtracts the blank and fits a straight line through the standards; a sample outside the range of the standards gets no number but the message that it is outside the range. |
 | O6 | Is a team's tolerance a reference range, a quality-control limit or both; can it change during a simulation; does the teacher see it? | Decided by the maintainer on the owner's delegation, 2026-11-19: one lower and one upper limit per test, which the team means as it sees fit; the team can change it during the simulation, every change is logged, the teacher sees it, and a release needs a tolerance (S13, S15). |

@@ -362,13 +362,15 @@ test.describe("axe in both themes", () => {
       await setThemeCookie(context, theme);
       await signInAs(page, "teacher");
       await page.goto("/teacher/dashboard");
-      // NOTE: #386; the dashboard is a placeholder while a simulation of the teacher runs, and
-      // an empty state otherwise; other journeys start and finish simulations in parallel.
+      // NOTE: #386, #271; the board while a simulation of the teacher runs, an empty state
+      // otherwise; other journeys start and finish simulations in parallel.
       await expect(
-        page.getByRole("heading", {
-          level: 2,
-          name: /^(Coming soon|No simulation is running|The running simulation is not one of yours)$/,
-        }),
+        page
+          .getByRole("heading", {
+            level: 2,
+            name: /^(Median turnaround per lab|No simulation is running|The running simulation is not one of yours)$/,
+          })
+          .first(),
       ).toBeVisible();
       await expectNoA11yViolations(page);
     });
