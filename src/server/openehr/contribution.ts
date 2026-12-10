@@ -87,7 +87,7 @@ function openehrCode(value: string, code: string): CodedText {
  *
  * The committer is the client eduLIMS signs in as, by name only: FerroEHR writes the committer of
  * a system client itself and accepts a stated one that "states nothing the server's does not"
- * (FerroEHR book v5.7.0, `security/committer.md`, "What a client may still send"). No student or
+ * (FerroEHR book v6.0.0-rc7, `security/committer.md`, "What a client may still send"). No student or
  * teacher is named (Q-PRIV-1).
  */
 export function creationContribution(

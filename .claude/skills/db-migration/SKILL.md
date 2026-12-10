@@ -1,6 +1,6 @@
 ---
 name: db-migration
-description: Writes a Kysely migration for the eduLIMS PostgreSQL 18 database (up and down, constraints, uuidv7 keys, timestamptz), runs it against the Compose database, regenerates the Kysely Database types and proves it with tests. Use for any schema change (a new table, column, constraint, index or enum value).
+description: Writes a Kysely migration for the eduLIMS PostgreSQL 19 database (up and down, constraints, uuidv7 keys, timestamptz), runs it against the Compose database, regenerates the Kysely Database types and proves it with tests. Use for any schema change (a new table, column, constraint, index or enum value).
 allowed-tools: Read, Grep, Glob, Write, Edit, Bash
 argument-hint: "<snake_case_slug> e.g. add_requests_table"
 ---

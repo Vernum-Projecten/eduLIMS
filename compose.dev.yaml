@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Ruben Talstra
 # SPDX-License-Identifier: Apache-2.0
 #
-# What `pnpm dev` needs on a developer machine: PostgreSQL 18 with the eduLIMS
+# What `pnpm dev` needs on a developer machine: PostgreSQL 19 with the eduLIMS
 # database (plus `edulims_test` and `edulims_e2e`, beside which every
 # `pnpm test` and `pnpm test:e2e` run creates its own database), and Keycloak with a ready `edulims` realm, so sign-in
 # works without a Microsoft Entra ID app registration. eduLIMS itself runs on
@@ -25,14 +25,14 @@
 #
 # FerroEHR and FerroBRIDGE run from the images compose.yaml pins, configured by
 # environment only. FerroEHR authenticates as in production: it trusts the
-# `edulims` realm as a `machines` issuer and declares eduLIMS's client as a
-# system client, so development meets the scopes and refusals production
-# enforces (#225).
+# `edulims` realm as its issuer `edulims`, and eduLIMS's client holds the
+# same grant in the CDR as in production (`ferroehr-policy`), so development
+# meets the scopes and refusals production enforces (#225, #432).
 #
 # One issuer on both sides: KC_HOSTNAME pins every token's `iss` to
 # http://localhost:8180/realms/edulims, whichever host asked for the token.
 # FerroEHR accepts a plain-http issuer on a loopback host only (FerroEHR book
-# v5.7.0, installation/config-auth.md, [[auth.issuer]] `issuer`), and it reads
+# v6.0.0-rc7, installation/config-auth.md, [auth.issuer.<name>] `issuer`), and it reads
 # the issuer's metadata and key set at that URL. So FerroEHR joins Keycloak's
 # network namespace, as the FerroEHR quickstart does with its issuer
 # (installation/compose.md, "The patient identity source"): inside it,
@@ -52,7 +52,7 @@ services:
   postgres:
     # The FerroEHR PostgreSQL image, as in compose.yaml, so a dev database has
     # the same server version and the same databases as production.
-    image: ghcr.io/ferrohealth/ferroehr-postgres:5.7.0@sha256:3b7dbfce603b4ff3c8a29366655f195baf2bfeaf903a1bf1be851ba69293743a
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7@sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd
     # Room for several test and e2e runs at once, each with its own database
     # and pool (the default of 100 runs out near five). It takes effect when
     # the container is recreated.
@@ -137,7 +137,7 @@ services:
   # authentication on, configured by environment only (no config/ferroehr.toml).
   # Its data lives in the `ferroehr` database on the pgdata volume.
   ferroehr:
-    image: ghcr.io/ferrohealth/ferroehr:5.7.0@sha256:44c9268cb8a154df118a10ffe84329633f22923ea2cc54261ff0cea57a2ee7e7
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc7@sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f
     # Keycloak's namespace (the header says why); Keycloak publishes 8080.
     network_mode: service:keycloak
     depends_on:
@@ -147,47 +147,37 @@ services:
       # to start while they do not answer.
       keycloak:
         condition: service_healthy
-      # FerroEHR refuses to start while its store lacks a template that a
-      # system client `writes` (config-auth.md, [[authz.system_client]]).
+      # The eduLIMS-lab template is in the store before eduLIMS writes.
       ferroehr-definitions:
         condition: service_completed_successfully
     environment: &ferroehr-environment
       FERROEHR__DATABASE__URL: postgres://ferroehr:ferroehr@postgres:5432/ferroehr
       FERROEHR__RECORD__SUBJECT_INDEX: local
       FERROEHR__AUTH__ENABLED: "true"
-      # The realm as a `machines` issuer: it signs client credentials tokens
-      # only, and FerroEHR admits no person through it (FerroEHR book v5.7.0,
-      # installation/config-auth.md, [[auth.issuer]] `kind`).
-      FERROEHR__AUTH__ISSUER__0__ISSUER: http://localhost:${EDULIMS_DEV_KEYCLOAK_PORT:-8180}/realms/edulims
-      FERROEHR__AUTH__ISSUER__0__KIND: machines
-      # Keycloak's access tokens: `typ: JWT`, `azp` as the client.
-      FERROEHR__AUTH__ISSUER__0__PROFILE: keycloak
+      # The realm as the issuer `edulims` (FerroEHR book v6.0.0-rc7,
+      # installation/config-auth.md, [auth.issuer.<name>]). It signs the client
+      # credentials tokens of edulims-ferroehr, whose `sub` is the client id
+      # (RFC 9068 §2.2, the realm's `sub` mapper).
+      FERROEHR__AUTH__ISSUER__EDULIMS__ISSUER: http://localhost:${EDULIMS_DEV_KEYCLOAK_PORT:-8180}/realms/edulims
       # The realm's client puts this audience in `aud` (its audience mapper).
-      FERROEHR__AUTH__ISSUER__0__AUDIENCE: ferroehr
-      # A Keycloak service account's `sub` is a user id, and a machines token
-      # must be app-only, so the issuer lists the client's service account
-      # (identity-providers.md, "Keycloak", step 3). The realm file fixes that
-      # user's id, as config/ferroehr.toml.example asks for Keycloak.
-      FERROEHR__AUTH__ISSUER__0__APP_ONLY__0__SUBJECTS: f1c34e57-c0f7-4482-b9b3-e3d138c8e79d
-      # Required once [auth] admits a credential (config-auth.md,
+      FERROEHR__AUTH__ISSUER__EDULIMS__AUDIENCE: ferroehr
+      # Keycloak signs its access tokens with `typ: JWT` (RFC 9068 §2.1 names
+      # `at+jwt`).
+      FERROEHR__AUTH__ISSUER__EDULIMS__PROFILE__TOKEN_TYPES: JWT
+      # Required once [auth] admits a credential (config-authz.md,
       # [authz.party_binding] `provider`). A development example identifier
       # (RFC 6963 urn:example), never a real provider.
       FERROEHR__AUTHZ__PARTY_BINDING__PROVIDER__ISSUER: urn:example:edulims-dev-provider
       FERROEHR__AUTHZ__PARTY_BINDING__PROVIDER__ID: edulims
-      # eduLIMS as a system client, the only way a caller acting for no
-      # person commits into an EHR (config-auth.md, [[authz.system_client]]),
-      # as config/ferroehr.toml.example declares it: origin `device`, one
-      # facility, the `eduLIMS-lab.v1` template; the composer is the analyser,
-      # named by its serial number (#146). Its scopes read the templates and
-      # find or create a patient's EHR (docker/keycloak/edulims-realm.json, #147).
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__ISSUER: http://localhost:${EDULIMS_DEV_KEYCLOAK_PORT:-8180}/realms/edulims
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__CLIENT_ID: edulims-ferroehr
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__PROVIDER__ISSUER: urn:example:edulims-dev-provider
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__PROVIDER__ID: edulims
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__FACILITIES: '[{ issuer = "urn:example:edulims-dev-facility", id = "dev-lab" }]'
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__WRITES: eduLIMS-lab.v1
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__ORIGINS: device
-      FERROEHR__AUTHZ__SYSTEM_CLIENT__0__DEVICE_IDENTIFIER_ISSUERS: https://edulims.eu/id/analyser
+      # The grant ceiling: the party store may grant a commit and nothing
+      # else (operational-policy.md, "The grant ceiling"). What eduLIMS may
+      # commit is its grant in the CDR, written by `ferroehr-policy` below.
+      FERROEHR__AUTHZ__GRANTS__ALLOWED: commit_composition
+      # The realm's role claims may grant FerroEHR's admin role, which the
+      # development policy writer `ferroehr-policy` holds, named by its table
+      # (config-authz.md,
+      # [authz.rbac] `role_issuers`).
+      FERROEHR__AUTHZ__RBAC__ROLE_ISSUERS: edulims
       FERROEHR__TELEMETRY__FORMAT: pretty
       FERROEHR__USAGE_REPORT__ENABLED: "false"
     cap_drop: [ALL]
@@ -206,13 +196,13 @@ services:
   # FerroEHR's templates, loaded before FerroEHR serves, as in compose.yaml:
   # `ferroehr definitions load` stores each file and exits, and leaves a
   # template stored with the same text alone, so it runs on every start
-  # (FerroEHR book v5.7.0, installation/config-cli.md). Same namespace and
+  # (FerroEHR book v6.0.0-rc7, installation/config-cli.md). Same namespace and
   # environment as FerroEHR. In this stack only, it also loads the test
   # template eduLIMS-test-foreign.v1 from docker/ferroehr/test-definitions:
-  # eduLIMS's client does not list it in `writes`, so the integration test
+  # eduLIMS's grant does not name it as a `template`, so the integration test
   # proves FerroEHR refuses a commit of it (#364). compose.yaml never loads it.
   ferroehr-definitions:
-    image: ghcr.io/ferrohealth/ferroehr:5.7.0@sha256:44c9268cb8a154df118a10ffe84329633f22923ea2cc54261ff0cea57a2ee7e7
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc7@sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f
     network_mode: service:keycloak
     restart: "no"
     depends_on:
@@ -236,14 +226,57 @@ services:
     tmpfs:
       - /tmp
 
+  # eduLIMS's right to commit, as policy the CDR holds (FerroEHR book
+  # v6.0.0-rc7, operational-policy.md, "What a system client may do"): the
+  # AGENT of the client edulims-ferroehr and a ROLE whose `commit_composition`
+  # grant names the origin `device`, the analyser identifier issuer, the
+  # template eduLIMS-lab.v1 and the development facility. The realm's
+  # development client edulims-ferroehr-admin writes them as FerroEHR's
+  # administrator; a second run finds them and writes nothing (#432).
+  ferroehr-policy:
+    image: docker.io/curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    network_mode: service:keycloak
+    restart: "no"
+    depends_on:
+      ferroehr:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/etc/ferroehr/policy/write-policy.sh"]
+    environment:
+      TOKEN_URL: http://localhost:${EDULIMS_DEV_KEYCLOAK_PORT:-8180}/realms/edulims/protocol/openid-connect/token
+      ADMIN_CLIENT_ID: edulims-ferroehr-admin
+      ADMIN_CLIENT_SECRET: edulims-dev-ferroehr-admin-secret
+      DEMOGRAPHIC_URL: http://localhost:8080/ferroehr/rest/openehr/v1/demographic
+      ISSUER: http://localhost:${EDULIMS_DEV_KEYCLOAK_PORT:-8180}/realms/edulims
+      CLIENT_ID: edulims-ferroehr
+      FACILITY_ISSUER: urn:example:edulims-dev-facility
+      FACILITY_ID: dev-lab
+      STATE_DIR: /home/curl_user
+    volumes:
+      - ./docker/ferroehr/policy:/etc/ferroehr/policy:ro
+      # The uids it wrote, beside FerroEHR's database on pgdata: a reset of
+      # the stack (`down -v`) removes both. The image's home of its user
+      # curl_user, so a new volume takes that owner.
+      - ferroehr-policy-state:/home/curl_user
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+
   # FerroBRIDGE in development: its HTTP API with the health endpoint the
   # integration status checks (GET /health/readiness). The HL7 v2 listener
   # stays off; it needs the [hl7v2] configuration of docs/deployment.md.
   ferrobridge:
-    image: ghcr.io/ferrohealth/ferrobridge:0.0.24@sha256:6e14c783955da9ecd5683fbe781542580e2ebae18d0f4c07e888a1c086e05e59
+    image: ghcr.io/ferrohealth/ferrobridge:0.0.35@sha256:7521bca1b2d28f8de7c76356f5eefb42ad4e9b7822ae7b5c00308d0a7843ed46
     depends_on:
       ferroehr:
         condition: service_healthy
+      # Started last, after eduLIMS's grant is written: `up --wait` (pnpm
+      # dev:db) counts a one-shot that exits as a failure unless a service
+      # waits for it, so the stack is ready only once eduLIMS may commit.
+      ferroehr-policy:
+        condition: service_completed_successfully
     environment:
       FERROBRIDGE__TELEMETRY__FORMAT: auto
       FERROBRIDGE__USAGE_REPORT__ENABLED: "false"
@@ -251,7 +284,7 @@ services:
       - "127.0.0.1:${EDULIMS_DEV_FERROBRIDGE_PORT:-8081}:8080"
     # The image's home directory, which its runtime user owns, on a named
     # volume, so what the server writes there survives a restart
-    # (FerroBRIDGE book v0.0.24, operate/container.md).
+    # (FerroBRIDGE book v0.0.35, operate/container.md).
     volumes:
       - ferrobridge-state:/home/nonroot
     cap_drop: [ALL]
@@ -270,3 +303,4 @@ services:
 volumes:
   pgdata:
   ferrobridge-state:
+  ferroehr-policy-state:

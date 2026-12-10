@@ -70,7 +70,7 @@ export function oauthErrorCode(value: unknown): string | null {
   return typeof value === "string" && ERROR_CODE.test(value) ? value : null;
 }
 
-// NOTE: FerroEHR book v5.7.0, `using-the-api/problems.md`: a problem `type` is the problems page
+// NOTE: FerroEHR book v6.0.0-rc7, `using-the-api/problems.md`: a problem `type` is the problems page
 // at the type's anchor; the anchor is the code.
 const PROBLEM_TYPE = /\/problems\.html#([a-z0-9-]{1,64})$/;
 

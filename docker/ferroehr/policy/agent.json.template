@@ -1,0 +1,84 @@
+{
+  "_type": "AGENT",
+  "archetype_node_id": "openEHR-DEMOGRAPHIC-AGENT.system.v1",
+  "archetype_details": {
+    "_type": "ARCHETYPED",
+    "archetype_id": {
+      "_type": "ARCHETYPE_ID",
+      "value": "openEHR-DEMOGRAPHIC-AGENT.system.v1"
+    },
+    "template_id": {
+      "_type": "TEMPLATE_ID",
+      "value": "openEHR-DEMOGRAPHIC-AGENT.system.v1.0.0"
+    },
+    "rm_version": "1.1.0"
+  },
+  "name": {
+    "_type": "DV_TEXT",
+    "value": "System agent"
+  },
+  "details": {
+    "_type": "ITEM_TREE",
+    "archetype_node_id": "id2",
+    "name": {
+      "_type": "DV_TEXT",
+      "value": "Identifiers"
+    },
+    "items": [
+      {
+        "_type": "ELEMENT",
+        "archetype_node_id": "id3",
+        "name": {
+          "_type": "DV_CODED_TEXT",
+          "value": "client_id",
+          "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {
+              "_type": "TERMINOLOGY_ID",
+              "value": "openehr_access"
+            },
+            "code_string": "client_id"
+          }
+        },
+        "value": {
+          "_type": "DV_IDENTIFIER",
+          "issuer": "${ISSUER}",
+          "id": "${CLIENT_ID}",
+          "type": "client_id"
+        }
+      }
+    ]
+  },
+  "identities": [
+    {
+      "_type": "PARTY_IDENTITY",
+      "archetype_node_id": "id4",
+      "name": {
+        "_type": "DV_TEXT",
+        "value": "Name"
+      },
+      "details": {
+        "_type": "ITEM_TREE",
+        "archetype_node_id": "id5",
+        "name": {
+          "_type": "DV_TEXT",
+          "value": "Items"
+        },
+        "items": [
+          {
+            "_type": "ELEMENT",
+            "archetype_node_id": "id6",
+            "name": {
+              "_type": "DV_TEXT",
+              "value": "Name"
+            },
+            "value": {
+              "_type": "DV_TEXT",
+              "value": "eduLIMS"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

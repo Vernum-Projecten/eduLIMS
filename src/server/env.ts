@@ -97,8 +97,8 @@ export const envFields = z.object({
   /** The space-separated SMART on openEHR `system/` scopes eduLIMS asks for (RFC 6749 §3.3). */
   FERROEHR_SCOPE: z.string().trim().min(1),
   /**
-   * The issuer and the id of the facility eduLIMS commits for, equal to a `facilities` entry of
-   * its `[[authz.system_client]]` in FerroEHR (#146); every result composition names it.
+   * The issuer and the id of the facility eduLIMS commits for, the facility its
+   * `commit_composition` grant in FerroEHR covers (#146, #432); every result composition names it.
    */
   FERROEHR_FACILITY_ISSUER: z.string().trim().min(1).max(255),
   FERROEHR_FACILITY_ID: z.string().trim().min(1).max(255),

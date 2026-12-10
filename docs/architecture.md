@@ -61,7 +61,7 @@ out of scope: eduLIMS holds no grades (W2, W6).
 
 | Interface | From → to | Protocol | What is built | Priority |
 |---|---|---|---|---|
-| Afinion 2 → FerroBRIDGE | analyser → integration layer | HL7 v2 over MLLP (TCP/IP, Ethernet); FerroBRIDGE 0.0.24 accepts MLLP only over TLS with a client certificate per `[[hl7v2.senders]]` entry, and the Afinion 2 has none (Afinion 2 User Manual, 1117346 Rev. A, 2023/02) | configuration: FerroBRIDGE's IP address and port on the device; HL7 to openEHR mapping; waits on the FerroBRIDGE release with address-bound plain MLLP for devices ([FerroBRIDGE#1918](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1918), decided on #131), then that lane bound to the analyser's fixed address, with the port bound to the lab-facing address (`FERROBRIDGE_MLLP_BIND_HOST`) and a host-firewall allow-list of the analysers' fixed addresses ([deployment](deployment.md#the-mllp-port), [ADR 0013](adr/0013-internal-transport-security.md)) | Must |
+| Afinion 2 → FerroBRIDGE | analyser → integration layer | HL7 v2 over plain MLLP (TCP/IP, Ethernet): the Afinion 2 has no TLS (Afinion 2 User Manual, 1117346 Rev. A, 2023/02), and FerroBRIDGE 0.0.35 has a plain lane for devices bound to their network addresses beside its TLS face ([FerroBRIDGE#1918](https://github.com/FerroHEALTH/FerroBRIDGE/issues/1918), decided on #131) | configuration: FerroBRIDGE's IP address and port on the device; HL7 to openEHR mapping (#160); the analyser's identity in the CDR, from which FerroBRIDGE reads which device may send (#210, #233); the plain lane bound to the analyser's fixed address, with the port bound to the lab-facing address (`FERROBRIDGE_MLLP_BIND_HOST`) and a host-firewall allow-list of the analysers' fixed addresses ([deployment](deployment.md#the-mllp-port), [ADR 0013](adr/0013-internal-transport-security.md)) | Must |
 | FerroBRIDGE → FerroEHR | integration layer → CDR | openEHR REST (ITS-REST 1.1.0) | mapping to the template `eduLIMS-lab` | Must |
 | Epoch 2 / Gen5 → eduLIMS | Gen5 PC → web app | Excel file (the Gen5 export: a header block and a 96-well grid of absorbance values at one wavelength) | upload by drag and drop, parser and layout validation in the student portal; eduLIMS loads the values and shows the plate, and the team links wells to samples (S4); per test the administrator chooses in the test catalogue whether the team calculates the concentration or eduLIMS does (D9, O5) | Must |
 | eduLIMS → FerroEHR (write) | web app → CDR | openEHR REST, compositions, as the SMART on openEHR backend service `edulims-ferroehr` (client credentials, `system/` scopes) | write a released result to the patient's record as a composition (S15, [ADR 0019](adr/0019-smart-backend-service.md)); a released result is final (S15); where a measurement lives before its release is a design matter, with the proposal in [The LIMS workflow](lims-workflow.md#who-owns-what-and-where-it-lives) | Must |
@@ -75,7 +75,7 @@ out of scope: eduLIMS holds no grades (W2, W6).
 
 | Device | Route | What is built |
 |---|---|---|
-| Abbott Afinion 2, HbA1c and CRP | sends HL7 v2 itself over Ethernet as plain MLLP; the MLLP listener of FerroBRIDGE 0.0.24 requires TLS with a client certificate, so the route waits on the address-bound plain lane of FerroBRIDGE#1918 (decided on #131) | configuration on the device; FerroBRIDGE's plain lane bound to the analyser's fixed address; on the host, the bind address and the analysers' address allow-list ([deployment](deployment.md#the-mllp-port), [ADR 0013](adr/0013-internal-transport-security.md)) |
+| Abbott Afinion 2, HbA1c and CRP | sends HL7 v2 itself over Ethernet as plain MLLP, to the address-bound plain lane FerroBRIDGE 0.0.35 has (FerroBRIDGE#1918, decided on #131); the route waits on its mapping (#160) | configuration on the device; FerroBRIDGE's plain lane bound to the analyser's fixed address; on the host, the bind address and the analysers' address allow-list ([deployment](deployment.md#the-mllp-port), [ADR 0013](adr/0013-internal-transport-security.md)) |
 | BioTek Epoch 2 | Gen5 3.11 on its own PC exports to Excel; the team drops the file on the upload area in the student portal | an upload in eduLIMS that reads the file and shows its values to the team (S4); eduLIMS writes the released result through openEHR REST to FerroEHR (S15) |
 
 The Epoch 2 has no direct link and Gen5 does not speak HL7 (W3), so the upload
@@ -290,7 +290,7 @@ on each of them (D11).
 
 ## Data
 
-eduLIMS uses two databases on one PostgreSQL 18 server. Everything that
+eduLIMS uses two databases on one PostgreSQL 19 server. Everything that
 belongs to the simulation itself stays out of the CDR on purpose: a correct value, a
 tolerance and an accuracy status are not part of a patient's record, and this
 way no custom archetypes are needed (W4). The CDR also holds no name, student
@@ -369,7 +369,9 @@ eduLIMS does not rewrite the `EHR_STATUS`: the eduLIMS record is the source of
 the patient's details, and FerroEHR holds the results (maintainer, #147).
 FerroEHR writes the committer of every version itself, from the client that
 signed in: `PARTY_IDENTIFIED` named by the client `edulims-ferroehr`, a
-system client, never a person (FerroEHR book v5.7.0, `security/committer.md`).
+system client, never a person (FerroEHR book v6.0.0-rc7,
+`security/committer.md`; `operational-policy.md`, "What a system client may
+do").
 eduLIMS sends no committer; FerroEHR refuses a stated committer with another
 name. The maintainer accepted the client id as the committer on #364: it
 carries no person, which is what Q-PRIV-1 protects. Finding and creating an EHR needs the scope
@@ -902,7 +904,7 @@ delegation on #146, within the CKM archetypes, W4):
 | Time of release | `laboratory_test_analyte.v1` | Result status time (`at0006`) | `DV_DATE_TIME` | optional |
 | Time of the measurement | `laboratory_test_analyte.v1` | Analysis performed time (`at0031`), and the observation's event time | `DV_DATE_TIME` | optional |
 | Analyser | `device.v1` | Device name (`at0001`), Serial number (`at0020`), Other identifier (`at0024`) | `DV_TEXT`, `DV_TEXT`, `DV_IDENTIFIER` | Device name required, as in the archetype |
-| Lab (facility) | the reference model | `COMPOSITION.context.health_care_facility` | `PARTY_IDENTIFIED` with the identifier of the system client's facility | FerroEHR refuses a composition without it |
+| Lab (facility) | the reference model | `COMPOSITION.context.health_care_facility` | `PARTY_IDENTIFIED` with the identifier of the facility eduLIMS's grant names (`FERROEHR_FACILITY_ISSUER`, `FERROEHR_FACILITY_ID`) | FerroEHR refuses a composition with `422` when no grant covers the facility it names |
 | Composer | the reference model | `COMPOSITION.composer` | `PARTY_IDENTIFIED` naming the analyser, its serial number as identifier under the issuer `https://edulims.eu/id/analyser`; for a result entered by hand the fixed device `eduLIMS manual entry` with the identifier `manual` under the same issuer, and no person (maintainer, 2026-11-20 on #148) | FerroEHR checks it for the `device` origin |
 
 The result status has two values, Preliminary and Final. FerroEHR holds only
@@ -1138,9 +1140,9 @@ Two places carry the system:
 | Container | Role in this project |
 |---|---|
 | eduLIMS (web app and backend) | built here |
-| FerroEHR | configured: the template `eduLIMS-lab` is loaded with `ferroehr definitions load` before `serve`; not developed here |
-| FerroBRIDGE | configured: MLLP listener (TLS with client certificates in 0.0.24; the Afinion 2 waits on FerroBRIDGE#1918) and HL7 to template mapping; not developed here |
-| PostgreSQL 18 | one server, two databases: FerroEHR's and eduLIMS's |
+| FerroEHR | configured: the template `eduLIMS-lab` is loaded with `ferroehr definitions load` before `serve`, and eduLIMS's grant to commit it is written into the CDR once by `ferroehr-policy` ([deployment](deployment.md#edulimss-grant-in-ferroehr)); not developed here |
+| FerroBRIDGE | configured: MLLP listeners (a TLS face and, since 0.0.25, a plain lane bound to a device's address, which the Afinion 2 uses; the route waits on #160) and HL7 to template mapping; not developed here |
+| PostgreSQL 19 | one server, two databases: FerroEHR's and eduLIMS's |
 
 Images are built in GitHub Actions, pushed to GHCR with SLSA Build Level 3
 provenance, and pulled onto the VM with `docker compose pull`. Docker Compose

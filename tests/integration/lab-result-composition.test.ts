@@ -49,7 +49,7 @@ const client = createOpenEhrClient(
   { fetch: (url, init) => fetch(url, init), nowMs: () => Date.now() },
 );
 
-/** The facility compose.dev.yaml declares for eduLIMS's system client. */
+/** The facility of eduLIMS's grant in compose.dev.yaml's ferroehr-policy. */
 const SETTINGS: LabResultWriteSettings = {
   facility: { issuer: "urn:example:edulims-dev-facility", id: "dev-lab" },
   territory: "NL",

@@ -161,9 +161,11 @@ sequenceDiagram
   the mapping reads that one field (#160).
 - A quality control run on the analyser arrives with `Q` in MSH-11 (protocol
   §3.2). What eduLIMS does with it is settled in #160.
-- **Open, FerroHEALTH/FerroBRIDGE#1918:** the Afinion 2 has no TLS, and
-  FerroBRIDGE 0.0.24 accepts MLLP only over TLS. The route waits on the
-  address-bound plain lane for devices.
+- The Afinion 2 has no TLS, so it sends on FerroBRIDGE's plain MLLP lane
+  for devices, bound to the analyser's address (FerroHEALTH/FerroBRIDGE#1918,
+  in FerroBRIDGE since 0.0.25). The route waits on its mapping (#160) and on
+  the analyser's identity in the CDR, from which FerroBRIDGE reads which
+  device may send (#210, #233).
 - **Open:** how eduLIMS learns about a new measurement within the minute of
   S5: FerroEHR's change feed, or a short query interval.
 - A result that eduLIMS cannot link to a team's sample is never attached to

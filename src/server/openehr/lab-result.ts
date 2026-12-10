@@ -66,7 +66,7 @@ export interface FinalLabResult {
 
 /** The deployment's settings a composition needs. */
 export interface LabResultSettings {
-  /** The facility of the system client's `facilities` in FerroEHR (#146). */
+  /** The facility eduLIMS's `commit_composition` grant in FerroEHR covers (#146, #432). */
   facility: { issuer: string; id: string };
   /** The ISO 3166-1 alpha-2 code of the territory the composition is written in. */
   territory: string;
@@ -174,7 +174,7 @@ export function quantityOf(value: string, unit: string | null): JsonObject | nul
  *
  * `no_device_identifier` when an analyser's serial number is unknown: FerroEHR accepts a system
  * client's composition only as a device act whose composer names the device (FerroEHR book
- * v5.7.0, `identity-providers.md`, "Who the caller is"). `value_invalid` for a value that is not
+ * v6.0.0-rc7, `operational-policy.md`, "What a system client may do"). `value_invalid` for a value that is not
  * a canonical decimal.
  */
 export function buildFinalLabResult(
@@ -198,7 +198,7 @@ export function buildFinalLabResult(
       territory: code("ISO_3166-1", settings.territory),
       category: coded("event", "openehr", "433"),
       // NOTE: #146, #148; a device act names the device in `composer`, with the identifier that
-      // is also `feeder_audit.originating_system_audit.system_id` (FerroEHR book v5.7.0).
+      // is also `feeder_audit.originating_system_audit.system_id` (FerroEHR book v6.0.0-rc7).
       composer: { _type: "PARTY_IDENTIFIED", name: device.name, identifiers: [deviceId] },
       feeder_audit: {
         _type: "FEEDER_AUDIT",

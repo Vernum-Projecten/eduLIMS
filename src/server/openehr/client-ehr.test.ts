@@ -16,7 +16,7 @@ const PATIENT_ID = "0190f1c2-0000-7000-8000-000000000001";
 const EHR_ID = "01a1f79f-e2d0-77ea-8eac-fe74ff33c1a2";
 const SUBJECT = { id: PATIENT_ID, namespace: EHR_SUBJECT_NAMESPACE };
 
-/** An EHR summary as FerroEHR 5.7.0 answers it (ITS-REST 1.1.0, `schemas/ehr/EHR.yaml`). */
+/** An EHR summary as FerroEHR 6.0.0-rc7 answers it (ITS-REST 1.1.0, `schemas/ehr/EHR.yaml`). */
 const EHR = {
   _type: "EHR",
   system_id: { _type: "HIER_OBJECT_ID", value: "ferroehr.local" },

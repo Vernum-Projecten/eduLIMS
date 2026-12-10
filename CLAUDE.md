@@ -21,7 +21,7 @@ portals: the **Student portal** (`/student`), the **Teacher portal**
 (`/teacher`) and the **Admin portal** (`/admin`), for the roles `student`,
 `teacher` and `admin`.
 
-Two databases hold the data, on one PostgreSQL 18 server: the **eduLIMS
+Two databases hold the data, on one PostgreSQL 19 server: the **eduLIMS
 database** for the simulation (users, simulations, labs, the test
 catalogue, correct values, tolerances, patients, requests, samples, the times
 of entry and release, logs) and **FerroEHR**, an openEHR CDR, for the results
@@ -58,7 +58,7 @@ the current requirements draft is `docs/requirements.md`. Write all prose to
   the fixed pseudonymised test set.
 - `messages/`: the i18n message catalogues (`en` is the source, `nl` the
   Dutch translation).
-- `docker/`: the Compose stack (eduLIMS, PostgreSQL 18, FerroEHR,
+- `docker/`: the Compose stack (eduLIMS, PostgreSQL 19, FerroEHR,
   FerroBRIDGE) and its configuration.
 - `docs/`: `requirements.md` (the draft), `architecture.md`, `ci-cd.md`,
   `release.md`, the operator and handover guides, and `security/` (the OWASP
@@ -79,7 +79,7 @@ the npm registry at the moment you add it, never from memory.
   icons. Forms are shadcn `Field` plus TanStack Form plus Zod.
 - **Language and tooling:** TypeScript 7 (native `tsc`) with the strict
   options in `tsconfig.json`; Biome 2.6 for formatting and lint.
-- **Data:** Kysely on PostgreSQL 18; kysely-codegen for the `Database` types.
+- **Data:** Kysely on PostgreSQL 19; kysely-codegen for the `Database` types.
 - **Auth:** better-auth with the SSO plugin: identity providers (OIDC with
   PKCE, SAML 2.0) stored in the database and managed in Admin → System, their
   secrets sealed under `EDULIMS_DATA_KEY`; roles mapped per provider from the
@@ -96,7 +96,7 @@ the npm registry at the moment you add it, never from memory.
 
 ```bash
 pnpm install              # exact lockfile; CI uses --frozen-lockfile
-pnpm dev:db               # PostgreSQL 18 + Keycloak (podman or docker compose, whichever engine runs) -f compose.dev.yaml up -d --wait
+pnpm dev:db               # PostgreSQL 19 + Keycloak (podman or docker compose, whichever engine runs) -f compose.dev.yaml up -d --wait
 pnpm dev:db:stop          # stop the dev stack, keep its data (dev:db:logs follows the logs)
 pnpm dev                  # dev server on :3000, regenerates the route tree
 pnpm build && pnpm start  # production SSR build and server
@@ -249,7 +249,7 @@ always. Read the relevant one before working in an area.
 - `rules/react-ui.md`: shadcn/ui, the TanStack Form pattern, WCAG 2.1 AA.
 - `rules/auth-security.md`: better-auth with Entra ID and Keycloak, roles and ownership,
   privacy, the OWASP baseline (ASVS 5.0 L2) and checklist, uploads.
-- `rules/database.md`: Kysely, PostgreSQL 18, migrations, schema rules.
+- `rules/database.md`: Kysely, PostgreSQL 19, migrations, schema rules.
 - `rules/integration.md`: FerroEHR (openEHR REST and AQL), FerroBRIDGE (HL7
   v2), the Gen5 upload.
 - `rules/ci-cd.md`, `ai-code-review.md`: pinned actions, zizmor, SLSA L3,

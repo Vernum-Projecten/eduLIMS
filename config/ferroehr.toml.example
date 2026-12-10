@@ -1,88 +1,69 @@
 # SPDX-FileCopyrightText: Ruben Talstra
 # SPDX-License-Identifier: Apache-2.0
 #
-# The reference configuration of FerroEHR 5.7.0 for an eduLIMS host. Copy it
-# to config/ferroehr.toml and replace every <placeholder> with your value
+# The reference configuration of FerroEHR 6.0.0-rc7 for an eduLIMS host. Copy
+# it to config/ferroehr.toml and replace every <placeholder> with your value
 # (docs/deployment.md, "First deployment"). FerroEHR refuses an unfilled copy.
 #
-# Every citation is to the FerroEHR v5.7.0 book, website/book/src/ in the
+# Every citation is to the FerroEHR v6.0.0-rc7 book, website/book/src/ in the
 # FerroEHR repository. compose.yaml sets the database URL, the log filter and
 # the log format beside this file; the environment wins over the file
 # (installation/configuration.md, "How configuration loads"). The file holds no
 # secret: eduLIMS authenticates with an OAuth 2.0 client of your issuer, and
 # FerroEHR only checks the tokens (smart-app-launch.md, introduction).
 #
+# FerroEHR 6.0 keeps who may write what in the CDR, never in this file
+# (operational-policy.md, "What stays in the configuration"). eduLIMS's right
+# to commit is an AGENT and a ROLE in FerroEHR's party store, which the
+# one-shot `ferroehr-policy` in compose.yaml writes once
+# (docs/deployment.md, "eduLIMS's grant in FerroEHR").
+#
 # scripts/checks/ferro-compose.sh runs the pinned image's `config check` on
 # this file in CI, filled with throwaway values, and fails when authentication
-# is off or the eduLIMS system client is missing.
+# is off or the grant ceiling admits more than a commit.
 
 [auth]
 # Every request needs a token; `false` is for development only
 # (installation/config-auth.md, `[auth]`).
 enabled = true
 
-# Your identity provider (Entra ID, Keycloak or any OIDC issuer) as the issuer
-# of eduLIMS's client credentials tokens; a `machines` issuer signs those only
-# (installation/config-auth.md, `[[auth.issuer]]`).
-[[auth.issuer]]
+# The issuer of eduLIMS's client credentials tokens: one that issues RFC 9068
+# access tokens, such as Keycloak. Entra ID does not (identity-providers.md,
+# "Identity providers upstream of FerroSMART"; #434), set in
+# `[auth.issuer.<name>]` (installation/config-auth.md). The token of eduLIMS's client carries its client id
+# in `sub` (RFC 9068 §2.2): on Keycloak, a hardcoded `sub` mapper on the
+# client, as docker/keycloak/edulims-realm.json shows.
+[auth.issuer.edulims]
 # The issuer URL exactly as the tokens' `iss` names it; `https` only.
 issuer = "<issuer>"
-kind = "machines"
 # The `aud` your issuer writes into the tokens it mints for FerroEHR; a token
 # naming none of these is refused (RFC 9068 §4).
 audience = ["ferroehr"]
-# The token shape: `rfc9068` (the default) reads an RFC 9068 access token. Set
-# `profile = "entra"` for Entra ID. For Keycloak set `profile = "keycloak"`
-# and `app_only = [{ subjects = ["<sub of service-account-edulims-ferroehr>"] }]`,
-# because a Keycloak service account's `sub` is a user id
-# (identity-providers.md, "Keycloak", step 3, and "Binding and provisioning
-# with the `entra` preset").
+
+# The token shape (installation/config-auth.md, `[auth.issuer.<name>.profile]`).
+# Keycloak signs its access tokens with `typ: JWT`, where RFC 9068 §2.1 names
+# `at+jwt`; leave the default for an issuer that writes `at+jwt`.
+[auth.issuer.edulims.profile]
+token_types = ["<token-type>"]
 
 [authz.party_binding]
 # The provider this deployment acts for, named on every access record; FerroEHR
-# requires it once `[auth]` admits a credential (installation/config-auth.md,
-# `[authz.party_binding]`). For eduLIMS it is your institution.
+# requires it once `[auth]` admits a credential (installation/config-authz.md,
+# `[authz.party_binding]`). For eduLIMS it is your institution. eduLIMS's AGENT
+# names no acts-for relationship, so it acts for this provider.
 provider = { issuer = "<provider-issuer>", id = "<provider-id>" }
 
-# eduLIMS's FerroEHR identity: the OAuth 2.0 client `edulims-ferroehr`, with
-# the client credentials grant and `system/` scopes only (ADR 0019). A system
-# client without this table reads but commits nothing (`403`)
-# (installation/config-auth.md, `[authz.import]` and `[[authz.system_client]]`;
-# security/committer.md, "The committer for each kind of caller").
-[[authz.system_client]]
-issuer = "<issuer>"
-# The client the token names (`client_id`, or `azp` under the `entra` and
-# `keycloak` profiles). On Entra ID that is the application (client) ID.
-client_id = "edulims-ferroehr"
-# The same provider as above; required (EHDS Annex II 3.2(a)).
-provider = { issuer = "<provider-issuer>", id = "<provider-id>" }
-# The lab eduLIMS commits for: each composition names it in
-# `context.health_care_facility`, which FerroEHR checks and never fills
-# (identity-providers.md, "Who the caller is").
-facilities = [{ issuer = "<facility-issuer>", id = "<facility-id>" }]
-# eduLIMS commits the `eduLIMS-lab.v1` template only. FerroEHR refuses to
-# start while its store lacks a template listed here, so compose.yaml's
-# `ferroehr-definitions` step loads it before FerroEHR starts
-# (installation/config-cli.md, `ferroehr definitions load`; docs/deployment.md,
-# "FerroEHR's templates").
-writes = ["eduLIMS-lab.v1"]
-# `device`: the composer is the analyser that measured, named by its serial
-# number from the analyser register under this issuer, which is also
-# `feeder_audit.originating_system_audit.system_id` (decided on #146); a
-# `relay` commit without a professional is answered `422`
-# (identity-providers.md, "Who the caller is"; security/committer.md).
-origins = ["device"]
-device_identifier_issuers = ["https://edulims.eu/id/analyser"]
+[authz.grants]
+# The grant ceiling: the party store may grant a commit and nothing else, so
+# an administrator account cannot grant eduLIMS an import or an export
+# (operational-policy.md, "The grant ceiling").
+allowed = ["commit_composition"]
 
-# FerroBRIDGE gets its own `[[authz.system_client]]` (origin `relay`, HL7 v2)
-# with the Afinion 2 route; its mapping waits on #131, X3.
-
-[auth.smart]
-# No client may use a `system/aql-*` wildcard: eduLIMS runs named stored
-# queries (ADR 0019; installation/config-auth.md, `[auth.smart]`).
-backend_clients = []
-# No discovery document: eduLIMS is a backend service and needs none.
-discovery = false
+[authz.rbac]
+# The issuers whose role claims may grant FerroEHR's admin role, by table
+# name. The client that runs `ferroehr-policy` holds that role
+# (installation/config-authz.md, `[authz.rbac]`).
+role_issuers = ["edulims"]
 
 [record]
 # The EHR index is FerroEHR's own: the stack runs no IHE patient identity
@@ -91,10 +72,8 @@ subject_index = "local"
 
 # The EHR subject is the fictional patient a team registers, with no
 # pseudonym (O9 in docs/requirements.md); no student or teacher is an EHR
-# subject. `[privacy] subject_namespaces` (installation/config-privacy.md,
-# "The subject reference") is not set for it, so FerroEHR stores a subject
-# reference as eduLIMS sends it, and keeping every student and teacher
-# detail out of FerroEHR is eduLIMS's own work (Q-PRIV-1).
+# subject. Keeping every student and teacher detail out of FerroEHR is
+# eduLIMS's own work (Q-PRIV-1).
 
 [api]
 # This CDR's openEHR system identifier, stored with every EHR and version: a
@@ -106,11 +85,6 @@ system_id = "<system-id>"
 # (installation/config-auth.md, "`[api] admin`").
 admin = false
 
-[management]
-# The introspection surface stays unmounted (installation/config-auth.md,
-# `[management]`); the health probes are served regardless.
-enabled = false
-
 [telemetry]
 # JSON lines for the log shipping, as compose.yaml sets it
 # (installation/config-cli.md, production checklist).
@@ -121,6 +95,10 @@ format = "json"
 # compose.yaml says (usage-report.md).
 enabled = false
 
+# The management endpoints are not named, so none is mounted
+# (installation/config-auth.md, `[management.endpoints]`); the health probes
+# are served regardless.
+#
 # `[deployment] profile` stays at the binary's `sandbox` posture, which "must
 # not hold real personal data" (installation/configuration.md,
 # "`deployment.profile`"). Whether and when a pilot holds personal data waits

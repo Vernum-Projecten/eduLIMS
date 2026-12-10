@@ -42,7 +42,7 @@
 [![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](vite.config.ts)
 [![shadcn/ui](https://img.shields.io/badge/shadcn%2Fui-radix--nova-000000?logo=shadcnui&logoColor=white)](components.json)
 [![Better Auth](https://img.shields.io/badge/auth-Better%20Auth-000000)](https://better-auth.com)
-[![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](compose.yaml)
+[![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169E1?logo=postgresql&logoColor=white)](compose.yaml)
 [![openEHR](https://img.shields.io/badge/openEHR-FerroEHR-0E7C86)](docs/architecture.md)
 [![Biome](https://img.shields.io/badge/lint-Biome-60A5FA?logo=biome&logoColor=white)](biome.json)
 
@@ -107,12 +107,12 @@ docker pull ghcr.io/vernum-projecten/edulims-migrate:X.Y.Z
 
 You need Node.js 26 LTS (26.13.1) and pnpm 12 (12.21.0), enforced through
 `devEngines` in `package.json` (on macOS: `brew install node pnpm`), and
-Podman or Docker with Compose for PostgreSQL 18 and Keycloak.
+Podman or Docker with Compose for PostgreSQL 19 and Keycloak.
 
 ```sh
 pnpm install
 pnpm env:sync               # creates or updates your local env file from the example, with a fresh secret
-pnpm dev:db                 # PostgreSQL 18 and Keycloak from compose.dev.yaml, waits until healthy
+pnpm dev:db                 # PostgreSQL 19 and Keycloak from compose.dev.yaml, waits until healthy
 pnpm db:migrate
 pnpm db:seed                # student@, teacher@ and admin@example.test (password eduLIMS-dev-only), plus fictional demo data
 pnpm dev                    # http://localhost:3000
@@ -176,7 +176,7 @@ pnpm test:e2e   # production build, then Playwright with the axe scan
 | Lint and format | Biome |
 | Tests | Vitest, Playwright with axe for accessibility |
 | Sign-in | better-auth with Microsoft Entra ID and/or Keycloak (OpenID Connect, PKCE) |
-| Database | PostgreSQL 18 through Kysely and `pg` |
+| Database | PostgreSQL 19 through Kysely and `pg` |
 | Measurement data | FerroEHR (openEHR REST and AQL), FerroBRIDGE (HL7 v2 over MLLP) |
 | Delivery | Docker Compose on one Linux VM, images on GHCR, SLSA Build Level 3 releases |
 
