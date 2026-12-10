@@ -29,7 +29,8 @@ export function formatSeedReport({
   return (
     `${demoCreated ? "created" : "exists "} demo data\n` +
     `${devSimulationsCreated ? "created" : "exists "} dev-account simulations ` +
-    "(Demo simulation, Coordinator's simulation)\n" +
+    "(Demo simulation running, Upcoming simulation prepared, Past simulation finished; " +
+    "their results reached no FerroEHR)\n" +
     `  users by role:       ${counts(summary.usersByRole)}\n` +
     `  accounts:            ${counts(summary.accountsByProvider)}\n` +
     `  sessions:            ${summary.activeSessions} active, ${summary.expiredSessions} expired\n` +

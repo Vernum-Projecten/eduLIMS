@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
+import { seedStarterCatalogue } from "../../catalogue/starter-set.ts";
 import type { DB } from "../schema.gen.ts";
 import { createTestDb } from "../test-db.ts";
 import { DEV_SIMULATION_ACCOUNTS, DEV_WAITING_ADDRESSES } from "./dev-simulations.ts";
@@ -38,6 +39,7 @@ async function insertDevAccounts(database: Kysely<DB>) {
 async function seeded() {
   const database = await createTestDb();
   db = database;
+  await seedStarterCatalogue(database);
   expect(await seedDemoData(database, NOW)).toBe(true);
   const ids = await insertDevAccounts(database);
   return { database, ids };
@@ -56,22 +58,30 @@ async function taughtBy(database: Kysely<DB>, userId: string) {
 }
 
 describe("seedDevAccountSimulations", () => {
-  it("lets both dev teachers teach both dev simulations (D10 demo data)", async () => {
+  it("lets Test Teacher teach all three and alone the prepared one (D10, #339, #383)", async () => {
     const { database, ids } = await seeded();
     expect(await seedDevAccountSimulations(database, NOW)).toBe(true);
-    const both = ["Coordinator's simulation", "Demo simulation"];
-    expect(await taughtBy(database, ids.teacher)).toEqual(both);
-    expect(await taughtBy(database, ids.coordinator)).toEqual(both);
+    expect(await taughtBy(database, ids.teacher)).toEqual([
+      "Demo simulation",
+      "Past simulation",
+      "Upcoming simulation",
+    ]);
+    expect(await taughtBy(database, ids.coordinator)).toEqual([
+      "Demo simulation",
+      "Past simulation",
+    ]);
   });
 
-  it("puts Test Student in Lab Aurora, a lab of six (S10)", async () => {
+  it("puts Test Student in Lab Aurora of the running simulation, a lab of six (S10)", async () => {
     const { database, ids } = await seeded();
     await seedDevAccountSimulations(database, NOW);
     const place = await database
       .selectFrom("lab_members")
       .innerJoin("labs", "labs.id", "lab_members.lab_id")
+      .innerJoin("simulations", "simulations.id", "labs.simulation_id")
       .select(["labs.id", "labs.name"])
       .where("lab_members.user_id", "=", ids.student)
+      .where("simulations.state", "<>", "finished")
       .executeTakeFirstOrThrow();
     expect(place.name).toBe("Lab Aurora");
     const size = await database
@@ -82,14 +92,14 @@ describe("seedDevAccountSimulations", () => {
     expect(Number(size.n)).toBe(6);
   });
 
-  it("adds two simulations, three labs, eighteen students and two waiting addresses", async () => {
+  it("adds three simulations, five labs, thirty places and two waiting addresses", async () => {
     const { database } = await seeded();
     const before = await seedSummary(database, NOW);
     await seedDevAccountSimulations(database, NOW);
     const after = await seedSummary(database, NOW);
-    expect(after.simulations - before.simulations).toBe(2);
-    expect(after.labs - before.labs).toBe(3);
-    expect(after.labMembers - before.labMembers).toBe(18);
+    expect(after.simulations - before.simulations).toBe(3);
+    expect(after.labs - before.labs).toBe(5);
+    expect(after.labMembers - before.labMembers).toBe(30);
     expect(after.waitingAddresses - before.waitingAddresses).toBe(DEV_WAITING_ADDRESSES.length);
     const codes = await database.selectFrom("lab_join_codes").select("lab_id").execute();
     expect(codes).toEqual([]);
@@ -112,7 +122,7 @@ describe("seedDevAccountSimulations", () => {
     const ours = await database
       .selectFrom("simulations")
       .select("id")
-      .where("name", "in", ["Demo simulation", "Coordinator's simulation"])
+      .where("name", "in", ["Demo simulation", "Upcoming simulation", "Past simulation"])
       .execute();
     const events = await database
       .selectFrom("audit_event")
@@ -128,6 +138,10 @@ describe("seedDevAccountSimulations", () => {
     expect(events.map((event) => event.action).sort()).toEqual([
       "simulation_created",
       "simulation_created",
+      "simulation_created",
+      "simulation_finished",
+      "simulation_started",
+      "simulation_started",
       "simulation_teacher_added",
       "simulation_teacher_added",
     ]);

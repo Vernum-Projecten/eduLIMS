@@ -718,7 +718,12 @@ test("the overview with a blocked Start and its reason reflows at 320 px (WCAG 1
   await signInAsTeacher(page);
   await createSimulation(page, `Reflow ${suffix()}`);
   await page.setViewportSize({ width: 320, height: 800 });
-  await expect(page.getByText("Add a student to a lab first.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start simulation" })).toBeDisabled();
+  // The demo seed runs a simulation that other journeys finish, so the Start names whichever
+  // reason holds first: that one, or this simulation's own missing students (#386, #383).
+  await expect(
+    page.getByText(/^(Add a student to a lab first\.|Another simulation is running\.)/).first(),
+  ).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

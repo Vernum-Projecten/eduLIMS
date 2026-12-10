@@ -1241,14 +1241,56 @@ sessions, three blocked students, about four weeks of activity-log events,
 and two invented simulations of the demo teachers, with labs of six
 students and one address that waits for a sign-in. The demo people have no
 password and no Keycloak user, so nobody signs in as one; they exist to fill
-the portals. The development login users get simulations of their own: Test
-Teacher (`teacher@`) created "Demo simulation", with Test Coordinator
-(`teacher-admin@`) as a second teacher, Lab Aurora (Test Student, `student@`,
-and five others), and Lab Borealis (six students and two waiting addresses);
-Test Coordinator created "Coordinator's simulation", with Test Teacher as a
-second teacher and one lab of six. No lab has a join code. The seed prints
-counts only, and running it again changes nothing; a database seeded before
-a part of the demo set existed gets that part on its next seed.
+the portals. The development login users get three simulations of their
+own, one in each state, with invented work in them (#383):
+
+| Simulation | State | Teachers | Labs |
+|---|---|---|---|
+| Demo simulation | running, started 3 hours before the seed | Test Teacher (`teacher@`), Test Coordinator (`teacher-admin@`) | Lab Aurora (Test Student, `student@`, and five others), Lab Borealis (six students, two waiting addresses) |
+| Upcoming simulation | prepared | Test Teacher only | Lab Zenith (six students) |
+| Past simulation | finished, 14 days before the seed | Test Coordinator, Test Teacher | Lab Polaris (Test Student and the students of Lab Aurora), Lab Vega (the students of Lab Borealis) |
+
+Which account shows which state:
+
+- **Test Student (`student@`)** lands in Lab Aurora of the running
+  simulation: five patients, two control requests, a sample with a lab
+  number per request, the team's tolerances with one changed (HbA1c),
+  measurements by hand (some tests measured two or three times), results
+  released inside and outside the tolerance, results measured but not
+  released, tests only requested, and a test the lab does not offer.
+- **Test Teacher (`teacher@`)** sees the running simulation on the teacher
+  dashboard, its correction log (a patient's name and a requester corrected
+  in every lab), and its correct values and accuracy limits. The prepared
+  "Upcoming simulation" has its labs, students, correct values and limits;
+  its start waits only for the running one to finish, and Test Teacher is
+  its only teacher, so the last-teacher rule can be tried there. The
+  finished simulation has every requested test released.
+- **Test Coordinator (`teacher-admin@`)** teaches the running and the
+  finished simulation, and sees all three in the Admin portal.
+
+The seed writes nothing to FerroEHR. The patients carry made-up EHR ids,
+and each released patient result has a FerroEHR write state in eduLIMS
+only: `written`, with a made-up version id. No seeded write is `pending`:
+the app's retry schedule would send a pending one to the development
+FerroEHR, which holds none of those EHRs, and the write would fail.
+
+The times are those of a team at work: each request is entered after the
+simulation started, measured some minutes later and released after its
+measurement, with the tolerance in force at that moment. The triggers take
+the database clock for the time of entry, of a measurement and of a
+release (Q-SIM-2), and one seed transaction has one clock, so the seed
+writes every row with the triggers on and then, in the same transaction
+and as the owner of the tables, sets the three triggers that guard those
+times aside, moves the times to the planned ones and turns the triggers on
+again before the commit. Before it commits, it checks the work against the
+app's rules (`src/server/db/demo/check-work.ts`) and rolls back on a
+breach. The seed refuses to add the running simulation while another
+simulation runs (one runs at a time); finish that one, or reset. No lab
+has a join code. The seed prints counts only, and running it again changes
+nothing; a database seeded before a part of the demo set existed gets that
+part on its next seed, but a database that holds the dev-account
+simulations of an earlier seed keeps them as they were: reset it to get
+the three states.
 `pnpm db:reset` gives a fresh copy.
 
 The host CLI runs on the developer machine through the pnpm scripts, against
