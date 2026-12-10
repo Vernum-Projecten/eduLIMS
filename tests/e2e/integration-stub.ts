@@ -33,7 +33,7 @@ const template = (id: string) => ({
 export const HEALTHY: StubMode = {
   options: {
     status: 200,
-    body: { solution: "FerroEHR", solution_version: "5.7.0", restapi_specs_version: "1.1.0" },
+    body: { solution: "FerroEHR", solution_version: "6.0.0-rc7", restapi_specs_version: "1.1.0" },
   },
   // No `expires_in`, so the app takes a new token on every check (RFC 6749 §5.1).
   token: { status: 200, body: { access_token: "e2e-stub-token", token_type: "Bearer" } },

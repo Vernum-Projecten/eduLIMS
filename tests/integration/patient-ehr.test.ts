@@ -6,7 +6,7 @@
 // own client credentials. Like ferro-stack.test.ts it skips itself locally when FerroEHR does not
 // answer, and fails in the CI integration lane (EDULIMS_IT_REQUIRE_STACK=1). The dev realm must
 // hold the scope system/composition-*.cr (docker/keycloak/edulims-realm.json). The last suite
-// proves what that wildcard does not reach (#364): a commit outside the client's `writes` and an
+// proves what that wildcard does not reach (#364): a commit of a template its grant does not name and an
 // EHR_STATUS update, as raw requests the client deliberately cannot make.
 import { randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
@@ -37,7 +37,7 @@ const client = createOpenEhrClient(
 
 const BASE = `${FERROEHR}/ferroehr/rest/openehr/v1`;
 const TOKEN_URL = `${KEYCLOAK}/realms/edulims/protocol/openid-connect/token`;
-/** The test-only template of docker/ferroehr/test-definitions, which `writes` does not list. */
+/** The test-only template of docker/ferroehr/test-definitions, which eduLIMS's grant does not name. */
 const FOREIGN_TEMPLATE = "eduLIMS-test-foreign.v1";
 const FOREIGN_ARCHETYPE = "openEHR-EHR-COMPOSITION.edulims_test_foreign.v1";
 
@@ -184,7 +184,7 @@ const foreignLoaded =
   templates.value.some((template) => template.template_id === FOREIGN_TEMPLATE);
 if (reachable && !foreignLoaded && !REQUIRED) {
   console.warn(
-    `The writes-limit case is skipped: the running FerroEHR lacks ${FOREIGN_TEMPLATE}. ` +
+    `The grant-limit case is skipped: the running FerroEHR lacks ${FOREIGN_TEMPLATE}. ` +
       "Recreate the dev stack (its ferroehr-definitions one-shot loads it) to run it.",
   );
 }
@@ -193,7 +193,7 @@ describe.skipIf(!reachable && !REQUIRED)(
   "what the composition wildcard does not reach (#364)",
   () => {
     it.skipIf(!foreignLoaded && !REQUIRED)(
-      `refuses a COMPOSITION of ${FOREIGN_TEMPLATE}, outside the client's writes, with 403`,
+      `refuses a COMPOSITION of ${FOREIGN_TEMPLATE}, which the client's grant does not name, with 403`,
       async () => {
         const response = await postComposition(
           await freshEhr(),

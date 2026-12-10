@@ -17,7 +17,7 @@ const UID = "2ed6657d-e927-568b-95e1-2665a8aea6a2";
 const VERSION = "01a1f79f-e2e6-713c-878c-1f1b2f8278c6::ferroehr.local::1";
 const BODY = creationContribution(UID, { _type: "COMPOSITION" }, "edulims-ferroehr");
 
-/** A contribution as FerroEHR 5.7.0 answers it (ITS-REST 1.1.0, `Contribution.yaml`). */
+/** A contribution as FerroEHR 6.0.0-rc7 answers it (ITS-REST 1.1.0, `Contribution.yaml`). */
 const CONTRIBUTION = {
   uid: { _type: "HIER_OBJECT_ID", value: UID },
   versions: [

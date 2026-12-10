@@ -31,7 +31,7 @@ const down: Handler = () => Promise.reject(new TypeError("fetch failed"));
 
 const MANIFEST = json({
   solution: "FerroEHR",
-  solution_version: "5.7.0",
+  solution_version: "6.0.0-rc7",
   restapi_specs_version: "1.1.0",
 });
 const GRANT = json({ access_token: ACCESS_TOKEN, token_type: "Bearer", expires_in: 300 });
@@ -86,7 +86,7 @@ describe("the FerroEHR steps (B3, #227)", () => {
       ferrobridge: null,
       ferroehr: {
         steps: { reachable: "passed", signed_in: "passed", template_loaded: "passed" },
-        serverVersion: "5.7.0",
+        serverVersion: "6.0.0-rc7",
         specVersion: "1.1.0",
         signInTarget: null,
         authReason: null,
@@ -132,7 +132,7 @@ describe("the FerroEHR steps (B3, #227)", () => {
       steps: { reachable: "passed", signed_in: "refused", template_loaded: "skipped" },
       signInTarget: "token_endpoint",
       authReason: "invalid_client",
-      serverVersion: "5.7.0",
+      serverVersion: "6.0.0-rc7",
     });
     expect(JSON.stringify(result)).not.toContain("secret mismatch");
   });

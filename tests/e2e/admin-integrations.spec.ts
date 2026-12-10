@@ -120,7 +120,7 @@ test.describe("with the stub answering (#227)", () => {
       "Not loaded in FerroEHR",
     );
     await expect(ferroehr).toContainText("This is not an error in eduLIMS");
-    await expect(ferroehr).toContainText("5.7.0");
+    await expect(ferroehr).toContainText("6.0.0-rc7");
     await expect(ferroehr).toContainText("1.1.0");
     await expect(badge(page, "FerroBRIDGE")).toHaveText("Not ready");
     await expect(card(page, "FerroBRIDGE")).toContainText("Indicators not up");

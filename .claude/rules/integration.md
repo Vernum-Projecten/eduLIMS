@@ -90,9 +90,10 @@ specification governs a choice (retry timing, the client's caching), flag it:
   and one `system/aql-<name>.s` per named stored query, never
   `system/aql-*`, so it runs named stored queries, never ad-hoc AQL. The
   composition scope is the bare wildcard because an EHR operation names no
-  template, and FerroEHR covers it only with `*` (FerroEHR book v5.7.0,
-  `smart-app-launch.md`, "What each route requires"); the system client's
-  `writes` still limits its compositions to `eduLIMS-lab.v1`. eduLIMS checks session, role
+  template, and FerroEHR covers it only with `*` (FerroEHR book v6.0.0-rc7,
+  `smart-app-launch.md`, "What each route requires"); eduLIMS's grant in
+  the CDR (`docs/deployment.md`, "eduLIMS's grant in FerroEHR") still limits
+  its compositions to `eduLIMS-lab.v1`. eduLIMS checks session, role
   and ownership before every call, because FerroEHR sees only the client.
 - **No real person crosses the boundary (Q-PRIV-1).** FerroEHR holds the
   fictional patients of a simulation: the EHR is the patient's, with the fictional

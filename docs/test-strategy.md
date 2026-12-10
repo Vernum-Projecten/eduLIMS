@@ -45,7 +45,7 @@ while the route served only `GET` and `POST` (#365).
 | Level | Tool |
 |---|---|
 | Unit, data | Vitest (with jsdom and Testing Library for components), `@vitest/coverage-v8` |
-| Integration | Vitest against the Compose test stack (PostgreSQL 18, FerroEHR); a simulated HL7 sender for FerroBRIDGE |
+| Integration | Vitest against the Compose test stack (PostgreSQL 19, FerroEHR); a simulated HL7 sender for FerroBRIDGE |
 | End-to-end, accessibility | Playwright with `@axe-core/playwright` |
 | Security | role tests in Vitest and Playwright; in CI ([ci-cd.md](ci-cd.md)): `pnpm audit` and OSV-Scanner on dependencies, CodeQL (`security-extended`) on the code and workflows, Trivy on the pushed image, zizmor and actionlint on the workflows, and OpenSSF Scorecard on the repository |
 

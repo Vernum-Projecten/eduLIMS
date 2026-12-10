@@ -3,7 +3,7 @@
 
 // eduLIMS's FerroEHR identity: an OAuth2 client credentials grant (RFC 6749 §4.4) at the
 // configured token endpoint. FerroEHR is a resource server and issues no tokens (FerroEHR book
-// v5.7.0, `smart-app-launch.md`); a machine holds `system/` scopes only through this grant
+// v6.0.0-rc7, `smart-app-launch.md`); a machine holds `system/` scopes only through this grant
 // (`installation/config-auth.md`, "The Basic-auth user store").
 import "@tanstack/react-start/server-only";
 import { z } from "zod";

@@ -39,7 +39,7 @@ function ferroehr(
     ferrobridge: null,
     ferroehr: {
       steps: { reachable: "passed", signed_in: "passed", template_loaded: "passed" },
-      serverVersion: "5.7.0",
+      serverVersion: "6.0.0-rc7",
       specVersion: "1.1.0",
       signInTarget: null,
       authReason: null,
@@ -92,7 +92,7 @@ describe("saveCheck and readIntegrationStatus: the steps (#227)", () => {
       ferrobridge: null,
       ferroehr: {
         steps: { reachable: "passed", signed_in: "refused", template_loaded: "skipped" },
-        serverVersion: "5.7.0",
+        serverVersion: "6.0.0-rc7",
         specVersion: "1.1.0",
         signInTarget: "token_endpoint",
         authReason: "invalid_client",

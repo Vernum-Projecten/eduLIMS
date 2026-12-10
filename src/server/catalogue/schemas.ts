@@ -18,6 +18,7 @@ import {
   TEST_STATUSES,
   type TestSource,
 } from "@/lib/catalogue";
+import { cleanSearchText, isSearchable } from "@/lib/search-text";
 import { isUcumCode } from "@/lib/ucum";
 
 /** The columns the catalogue sorts on. */
@@ -58,10 +59,7 @@ function searchValues<const T extends readonly [string, ...string[]]>(values: T)
 export const testListSearchSchema = z.object({
   q: z
     .string()
-    .transform((value) => {
-      const text = value.trim().slice(0, TEST_SEARCH_MAX_LENGTH);
-      return text === "" ? undefined : text;
-    })
+    .transform((value) => cleanSearchText(value, TEST_SEARCH_MAX_LENGTH))
     .optional()
     .catch(undefined),
   status: searchValues(TEST_STATUSES),
@@ -82,7 +80,7 @@ function inputValues<const T extends readonly [string, ...string[]]>(values: T) 
 
 /** The input of `listCatalogueTests`: the search params, strictly (a server function is an API). */
 export const listTestsInput = z.strictObject({
-  q: z.string().max(TEST_SEARCH_MAX_LENGTH).optional(),
+  q: z.string().max(TEST_SEARCH_MAX_LENGTH).refine(isSearchable).optional(),
   status: inputValues(TEST_STATUSES),
   source: inputValues(TEST_SOURCES),
   sort: z.enum(TEST_SORT_FIELDS).optional(),

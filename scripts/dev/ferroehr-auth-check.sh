@@ -6,7 +6,8 @@
 # client edulims-ferroehr at Keycloak on localhost, then FerroEHR's template
 # list with and without it. It checks that the token's `iss` is the issuer
 # FerroEHR trusts, its `aud` the audience FerroEHR expects and its `sub` the
-# service account FerroEHR reads as app-only, that FerroEHR
+# client id, which FerroEHR resolves to eduLIMS's AGENT (RFC 9068 §2.2; FerroEHR
+# book v6.0.0-rc7, operational-policy.md), that FerroEHR
 # answers 401 without a token, 200 with it, and 403 to a token that lacks the
 # template scope, and that an EHR lookup by subject answers 404 with the
 # token and 403 without the composition scope (#147). It prints status codes
@@ -28,9 +29,6 @@ issuer="${keycloak}/realms/edulims"
 ferroehr="http://localhost:${EDULIMS_DEV_FERROEHR_PORT:-8080}/ferroehr/rest/openehr/v1"
 client_id=edulims-ferroehr
 client_secret=edulims-dev-ferroehr-secret
-# The fixed id of service-account-edulims-ferroehr in the realm file, which
-# compose.dev.yaml lists in FERROEHR__AUTH__ISSUER__0__APP_ONLY__0__SUBJECTS.
-service_account=f1c34e57-c0f7-4482-b9b3-e3d138c8e79d
 template_scope='system/template-*.r'
 composition_scope='system/composition-*.cr'
 scope="${template_scope} ${composition_scope}"
@@ -81,7 +79,7 @@ payload=$(claims "$access")
 check "iss is the issuer FerroEHR trusts" "$(jq -r .iss <<<"$payload")" "$issuer"
 check "aud names ferroehr" "$(jq -r '[.aud] | flatten | index("ferroehr") != null' <<<"$payload")" true
 check "azp names the client" "$(jq -r .azp <<<"$payload")" "$client_id"
-check "sub is the service account FerroEHR lists as app-only" "$(jq -r .sub <<<"$payload")" "$service_account"
+check "sub is the client id" "$(jq -r .sub <<<"$payload")" "$client_id"
 check "scope holds the template grant" "$(jq -r --arg s "$template_scope" '.scope | split(" ") | index($s) != null' <<<"$payload")" true
 check "scope holds the composition grant" "$(jq -r --arg s "$composition_scope" '.scope | split(" ") | index($s) != null' <<<"$payload")" true
 
