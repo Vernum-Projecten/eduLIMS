@@ -17,8 +17,8 @@
 #      runs, so it skips in the merge queue, and pr-guards.yml re-runs it when
 #      the title, description or an escape label changes.
 #   5. The self-tests of every helper under scripts/gh/ and scripts/checks/,
-#      the citation metadata guard, the brand contrast check, and the Ferro
-#      services' own check of the Compose configuration.
+#      the citation metadata guard, the brand contrast check, the screenshot
+#      guard, and the Ferro services' own check of the Compose configuration.
 #   6. The container images: both docker/Dockerfile targets, built without a
 #      push, when a change touches the image inputs.
 #   7. The integration lane: the compose.dev.yaml stack with FerroEHR and
@@ -638,6 +638,25 @@ jobs:
           bash scripts/checks/asvs-coverage.sh --self-test
           bash scripts/checks/asvs-coverage.sh
 
+  # docs/screens.md and docs/screenshots/ name the same images: a screenshot
+  # the page shows is never missing, and no image sits there unshown (#458).
+  # `pnpm docs:screenshots` renews them at the release cut (docs/release.md).
+  screenshots:
+    name: screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The screens page and the screenshots agree
+        run: |
+          set -euo pipefail
+          bash scripts/checks/screenshots.sh --self-test
+          bash scripts/checks/screenshots.sh
+
   # The optional log shipping override (compose.logship.yaml, ASVS V16.4.3)
   # merges with compose.yaml, keeps the forwarder hardened, and Fluent Bit
   # accepts both of its configurations.
@@ -883,6 +902,7 @@ jobs:
       - brand
       - citation
       - asvs-coverage
+      - screenshots
       - logship-compose
       - ferro-compose
       - image-paths

@@ -32,7 +32,10 @@ checklist is not cut.
 
 ## The cut
 
-Follow `docs/release.md`: assemble the changelog, tag `vX.Y.Z` on the merge
+Follow `docs/release.md`: renew the screenshots on the release branch before
+the tag (`pnpm docs:screenshots`, look at the diff of every changed image in
+`docs/screenshots/`, `bash scripts/checks/screenshots.sh`, and commit them
+with the release commit), assemble the changelog, tag `vX.Y.Z` on the merge
 commit, let the release workflow build the image, attest provenance and the
 SBOM, scan it, and push it to GHCR (`.claude/rules/ci-cd.md`). Never retag;
 a bad cut is fixed by a new patch version.
