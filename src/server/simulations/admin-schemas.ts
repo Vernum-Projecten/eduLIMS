@@ -5,6 +5,7 @@
 // in the URL and the server function's input. Shared by the route and the server function, so
 // both sides accept the same page sizes and the same search length.
 import { z } from "zod";
+import { cleanSearchText, isSearchable } from "@/lib/search-text";
 
 /** The page sizes the list offers; the server function accepts no other. */
 export const ADMIN_SIMULATION_PAGE_SIZES = [10, 25, 50, 100] as const;
@@ -15,10 +16,6 @@ export const ADMIN_SIMULATION_SEARCH_MAX_LENGTH = 100;
 
 /** The highest page number the list accepts. */
 const MAX_PAGE = 100_000;
-
-/** Control and format characters: PostgreSQL refuses a NUL in text, and none belongs in a name. */
-const UNSEARCHABLE = /[\p{Cc}\p{Cf}]/u;
-const UNSEARCHABLE_ALL = /[\p{Cc}\p{Cf}]/gu;
 
 function isPageSize(value: number): boolean {
   return (ADMIN_SIMULATION_PAGE_SIZES as readonly number[]).includes(value);
@@ -32,13 +29,7 @@ function isPageSize(value: number): boolean {
 export const adminSimulationListSearchSchema = z.object({
   q: z
     .string()
-    .transform((value) => {
-      const text = value
-        .replace(UNSEARCHABLE_ALL, "")
-        .trim()
-        .slice(0, ADMIN_SIMULATION_SEARCH_MAX_LENGTH);
-      return text === "" ? undefined : text;
-    })
+    .transform((value) => cleanSearchText(value, ADMIN_SIMULATION_SEARCH_MAX_LENGTH))
     .optional()
     .catch(undefined),
   page: z.coerce.number().int().min(1).max(MAX_PAGE).optional().catch(undefined),
@@ -52,11 +43,7 @@ export type AdminSimulationListSearch = z.infer<typeof adminSimulationListSearch
  * is an integer from the allow-list, never coerced.
  */
 export const listAdminSimulationsInput = z.strictObject({
-  q: z
-    .string()
-    .max(ADMIN_SIMULATION_SEARCH_MAX_LENGTH)
-    .refine((value) => !UNSEARCHABLE.test(value))
-    .optional(),
+  q: z.string().max(ADMIN_SIMULATION_SEARCH_MAX_LENGTH).refine(isSearchable).optional(),
   page: z.number().int().min(1).max(MAX_PAGE).optional(),
   size: z.number().int().refine(isPageSize).optional(),
 });
