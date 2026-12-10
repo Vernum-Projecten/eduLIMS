@@ -36,7 +36,7 @@ export function ScrollRegion({
       onBlur={onBlur}
       aria-label={label}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (WCAG 2.1.1).
-      tabIndex={0}
+      tabIndex={0} // NOSONAR: a scrollable region must be keyboard reachable (WCAG 2.1.1)
       className={cn(SCROLL_REGION, className)}
     >
       {children}

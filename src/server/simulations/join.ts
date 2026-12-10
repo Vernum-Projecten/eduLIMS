@@ -229,14 +229,13 @@ async function lockedAttempt(
   });
 }
 
+const NO_TARGET = { labId: null, simulationId: null } as const;
+
 function failedJoin(
   actor: SimulationActor,
   outcome: "failure" | "refused",
   reason: string,
-  where: { labId: string | null; simulationId: string | null } = {
-    labId: null,
-    simulationId: null,
-  },
+  where: { readonly labId: string | null; readonly simulationId: string | null } = NO_TARGET,
 ): AuditEvent {
   return {
     action: "lab_join_failed",

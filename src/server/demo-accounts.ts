@@ -9,7 +9,7 @@ import type { IdentityProviderOption } from "../lib/identity-providers.ts";
 import type { Role } from "../lib/roles.ts";
 
 /** Shared password for all dev users; never valid outside a dev/test database. */
-export const DEV_PASSWORD = "eduLIMS-dev-only";
+export const DEV_PASSWORD = "eduLIMS-dev-only"; // NOSONAR: public dev-only password, refused in production
 
 /** A dev-login user `pnpm db:seed` creates; `hidden` users serve the e2e suite only. */
 interface DevUser {

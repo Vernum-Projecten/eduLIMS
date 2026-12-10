@@ -50,7 +50,9 @@ function context(user: Actor, deps: ScimHandlerDeps): ScimTokenContext {
 
 /** Returns the SCIM endpoint of a deployment: `BETTER_AUTH_URL` plus `/api/auth/scim/v2`. */
 export function scimEndpoint(baseURL: string): string {
-  return `${baseURL.replace(/\/+$/, "")}/api/auth/scim/v2`;
+  let end = baseURL.length;
+  while (baseURL[end - 1] === "/") end -= 1;
+  return `${baseURL.slice(0, end)}/api/auth/scim/v2`;
 }
 
 /**

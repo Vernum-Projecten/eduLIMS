@@ -10,33 +10,33 @@ import { BlockList, isIP } from "node:net";
 /** IPv4 ranges that are not publicly routable (RFC 6890 special-purpose, multicast, reserved). */
 const IPV4: readonly (readonly [string, number])[] = [
   ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
+  ["10.0.0.0", 8], // NOSONAR: a blocked range, never a host
+  ["100.64.0.0", 10], // NOSONAR: a blocked range, never a host
   ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
+  ["169.254.0.0", 16], // NOSONAR: a blocked range, never a host
+  ["172.16.0.0", 12], // NOSONAR: a blocked range, never a host
+  ["192.0.0.0", 24], // NOSONAR: a blocked range, never a host
   ["192.0.2.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
+  ["192.168.0.0", 16], // NOSONAR: a blocked range, never a host
+  ["198.18.0.0", 15], // NOSONAR: a blocked range, never a host
   ["198.51.100.0", 24],
   ["203.0.113.0", 24],
-  ["224.0.0.0", 3],
+  ["224.0.0.0", 3], // NOSONAR: a blocked range, never a host
 ];
 
 /** IPv6 ranges that are not publicly routable or that tunnel to an address eduLIMS cannot see. */
 const IPV6: readonly (readonly [string, number])[] = [
   // Unspecified, loopback and the deprecated IPv4-compatible form.
   ["::", 96],
-  ["64:ff9b:1::", 48],
-  ["100::", 64],
+  ["64:ff9b:1::", 48], // NOSONAR: a blocked range, never a host
+  ["100::", 64], // NOSONAR: a blocked range, never a host
   // Teredo hides its IPv4 address; documentation addresses never route.
-  ["2001::", 32],
+  ["2001::", 32], // NOSONAR: a blocked range, never a host
   ["2001:db8::", 32],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["fec0::", 10],
-  ["ff00::", 8],
+  ["fc00::", 7], // NOSONAR: a blocked range, never a host
+  ["fe80::", 10], // NOSONAR: a blocked range, never a host
+  ["fec0::", 10], // NOSONAR: a blocked range, never a host
+  ["ff00::", 8], // NOSONAR: a blocked range, never a host
 ];
 
 const v4 = new BlockList();
@@ -47,11 +47,13 @@ for (const [network, prefix] of IPV6) v6.addSubnet(network, prefix, "ipv6");
 /** Returns the eight 16-bit groups of a valid IPv6 address, a dotted IPv4 tail included. */
 function ipv6Groups(address: string): number[] | null {
   let text = (address.toLowerCase().split("%")[0] ?? "").trim();
-  const tail = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  // A dotted IPv4 tail follows the last colon; anchoring it there keeps the match linear.
+  const tailAt = text.lastIndexOf(":") + 1;
+  const tail = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text.slice(tailAt));
   if (tail) {
     const [a, b, c, d] = tail.slice(1).map(Number);
     if (a === undefined || b === undefined || c === undefined || d === undefined) return null;
-    text = `${text.slice(0, tail.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+    text = `${text.slice(0, tailAt)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
   }
   const halves = text.split("::");
   if (halves.length > 2) return null;

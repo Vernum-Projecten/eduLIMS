@@ -106,7 +106,7 @@ function slugify(text: string): string {
     .trim()
     .toLowerCase()
     .replace(/[`*_]/g, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // NOSONAR: input is this repository's own docs
     .replace(/[^\p{L}\p{N}\s-]/gu, "")
     .replace(/\s/g, "-");
 }
@@ -142,7 +142,7 @@ function splitSource(source: Source, anchors: Map<string, Map<string, string>>):
   let inFence = false;
   for (const line of lines.slice(h1 + 1)) {
     if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
-    const heading = inFence ? null : /^(#{2,6})\s+(.*)$/.exec(line);
+    const heading = inFence ? null : /^(#{2,6})\s+(.*)$/.exec(line); // NOSONAR: own docs, one line
     if (heading?.[1] === "##") {
       const text = (heading[2] ?? "").trim();
       const extract = source.extracts?.find((e) => e.headings.includes(text));

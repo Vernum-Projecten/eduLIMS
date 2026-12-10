@@ -15,7 +15,7 @@ import { cleanSearchText, isSearchable } from "./search-text.ts";
 const NUL = "\u0000";
 const LONE_HIGH = "\uD83D";
 const LONE_LOW = "\uDE00";
-const BIDI = "‮";
+const BIDI = "\u202E";
 const PAIR = "😀";
 
 describe("isSearchable (#441)", () => {

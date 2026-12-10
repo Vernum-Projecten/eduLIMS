@@ -71,6 +71,7 @@ export interface ResultWriteDeps {
 // the EHR and 5 s for the write; a retry run takes up to 20 due writes, one lease at a time.
 export const RELEASE_EHR_BUDGET_MS = 5_000;
 export const RESULT_WRITE_BUDGET_MS = 5_000;
+const RESULT_WRITE_DEFAULTS = { budgetMs: RESULT_WRITE_BUDGET_MS } as const;
 export const RESULT_WRITE_BATCH = 20;
 
 /** The `last_error` of an attempt that threw, which is logged as `ferroehr_result_failed`. */
@@ -127,7 +128,7 @@ export async function ensureReleaseEhr(
 export async function writeReleasedResult(
   deps: ResultWriteDeps,
   measurementId: MeasurementId,
-  options: { budgetMs?: number } = { budgetMs: RESULT_WRITE_BUDGET_MS },
+  options: { readonly budgetMs?: number } = RESULT_WRITE_DEFAULTS,
 ): Promise<ResultWriteOutcome> {
   const attempt = settle(
     measurementId,

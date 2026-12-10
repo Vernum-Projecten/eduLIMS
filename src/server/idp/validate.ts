@@ -110,6 +110,8 @@ export interface DiscoveredOidc {
   endSessionEndpoint: string | null;
 }
 
+const NO_PKCE_ATTESTATION = { attestPkce: false } as const;
+
 /**
  * Runs OIDC discovery for `issuer` with the sso plugin's validators (exact issuer match, the
  * required fields), and requires every endpoint on the issuer's own origin and PKCE S256.
@@ -120,7 +122,7 @@ export interface DiscoveredOidc {
 export async function discoverOidc(
   issuer: string,
   policy: OriginPolicy,
-  options: { attestPkce: boolean } = { attestPkce: false },
+  options: { readonly attestPkce: boolean } = NO_PKCE_ATTESTATION,
 ): Promise<DiscoveredOidc> {
   const origin = await checkFetchOrigin(issuer, policy);
   const sameOrigin = (url: string) => {

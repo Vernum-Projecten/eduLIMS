@@ -243,6 +243,9 @@ describe("codes", () => {
     expect(toReasonCode("INVALID_EMAIL_OR_PASSWORD")).toBe("invalid_email_or_password");
     expect(toReasonCode("state not found")).toBe("state_not_found");
     expect(toReasonCode("!!!")).toBeUndefined();
+    expect(toReasonCode("__state not found__")).toBe("state_not_found");
+    expect(toReasonCode(`_${"a".repeat(70)}_`)).toBe("a".repeat(64));
+    expect(toReasonCode(`${"a".repeat(63)} b`)).toBe(`${"a".repeat(63)}_`);
     expect(toReasonCode(42)).toBeUndefined();
   });
 

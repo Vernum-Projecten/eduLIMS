@@ -122,6 +122,9 @@ export async function ensurePatientEhr(
 // NOTE: no openEHR spec governs this: our own design (#364); a registration waits at most 5 s
 // for FerroEHR across the token, the lookup and the create, then answers with a pending EHR.
 export const REGISTRATION_EHR_BUDGET_MS = 5_000;
+const REGISTRATION_EHR_DEFAULTS: PatientEhrOptions = Object.freeze({
+  budgetMs: REGISTRATION_EHR_BUDGET_MS,
+});
 
 /**
  * Returns the EHR state a registration reports, after its transaction committed: `ready`, or
@@ -132,7 +135,7 @@ export async function ehrAfterRegistration(
   db: Kysely<DB>,
   client: PatientEhrClient,
   patientId: PatientId,
-  options: PatientEhrOptions = { budgetMs: REGISTRATION_EHR_BUDGET_MS },
+  options: PatientEhrOptions = REGISTRATION_EHR_DEFAULTS,
 ): Promise<PatientEhrState["state"]> {
   try {
     return (await ensurePatientEhr(db, client, patientId, options)).state;

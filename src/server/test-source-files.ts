@@ -14,10 +14,11 @@ const ROOT = join(import.meta.dirname, "..", "..");
 
 /** Runs `git ls-files -z` on `dir` and returns the paths, relative to the root, with `/`. */
 function gitFiles(dir: string, ...args: string[]): string[] {
-  const out = execFileSync("git", ["ls-files", "-z", ...args, "--", dir], {
-    cwd: ROOT,
-    encoding: "utf8",
-  });
+  const out = execFileSync(
+    "git", // NOSONAR: test tooling, run with the developer's or the CI runner's own PATH
+    ["ls-files", "-z", ...args, "--", dir],
+    { cwd: ROOT, encoding: "utf8" },
+  );
   return out.split("\0").filter((path) => path !== "");
 }
 
@@ -102,11 +103,11 @@ export async function handWrittenSources(dir: string): Promise<Map<string, strin
     ...gitFiles(dir, "--others", "--exclude-standard"),
   ]);
   const stored = paths.filter((path) => !changed.has(path));
-  const out = execFileSync("git", ["cat-file", "--batch"], {
-    cwd: ROOT,
-    input: stored.map((path) => `:${path}\n`).join(""),
-    maxBuffer: 512 * 1024 * 1024,
-  });
+  const out = execFileSync(
+    "git", // NOSONAR: test tooling, run with the developer's or the CI runner's own PATH
+    ["cat-file", "--batch"],
+    { cwd: ROOT, input: stored.map((path) => `:${path}\n`).join(""), maxBuffer: 512 * 1024 * 1024 },
+  );
   const blobs = parseCatFileBatch(out, stored.length);
   const texts = new Map<string, string>();
   stored.forEach((path, index) => {
