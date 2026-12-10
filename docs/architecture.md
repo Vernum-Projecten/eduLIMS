@@ -723,7 +723,7 @@ the eduLIMS database (S14, S15, #270). The service is `src/server/results/`.
 | `measurements` | every measurement of a requested test: its sample, the value as `numeric` within the bounds of a correct value, where it came from (`manual`, `afinion`, `epoch_upload`), who entered it (a student for entry by hand and an Epoch 2 result, none for the Afinion 2), the Gen5 upload of an `epoch_upload` measurement, and the database clock at the insert |
 | `uploads`, `upload_wells` | a lab's Gen5 uploads (S4, #156): the uploader, the database clock at the upload, the registered analyser the file's serial number names and the wavelength from the header, and per well its absorbance and the sample of the same lab it is linked to; the links of an upload are set once, with the time and the student who set them, and nothing of an upload changes or goes before its lab |
 | `request_tests` | the release, on the requested test itself: one row per requested test, so at most one released measurement |
-| `result_ehr_writes` | per released measurement of a patient request, the write of its Final composition to FerroEHR: `pending` or `written`, the contribution `uid` that keys the write, the version id FerroEHR gave it, the attempts, the last error as a code, the time of the next attempt and the lease of the attempt that holds it (#148, #382) |
+| `result_ehr_writes` | per released measurement of a patient request, the write of its Final composition to FerroEHR: `pending`, `written` or `failed`, the contribution `uid` that keys the write, the version id FerroEHR gave it, the attempts, the last error as a code, the time of the next attempt, the lease of the attempt that holds it and the time of a final failure (#148, #382, #442) |
 
 - **Kept as they arrived.** A trigger refuses any change to a measurement and
   any direct delete; only its lab's cascade removes one. A correction never
@@ -796,7 +796,8 @@ the eduLIMS database (S14, S15, #270). The service is `src/server/results/`.
   the commit, `writeReleasedResult` builds the Final composition
   (`src/server/openehr/lab-result.ts`) and commits it to the EHR in a
   CONTRIBUTION (`lab-result-writer.ts`), waiting at most 5 seconds; the team
-  is told `written` or `pending`, and the release itself stands either way. A
+  is told `written`, `pending` or `failed`, and the release itself stands
+  either way. A
   control request writes nothing (S16).
 - **Idempotent on the measurement.** ITS-REST 1.1.0 gives a composition
   create no idempotency, but a CONTRIBUTION may carry its own `uid`, which
@@ -806,10 +807,13 @@ the eduLIMS database (S14, S15, #270). The service is `src/server/results/`.
   in the patient's EHR and takes its version id; a `409` without it is an
   error. A retry after a lost answer therefore finds the one composition and
   never writes a second.
-- **Pending, retried, never skipped.** A failed write (FerroEHR unreachable,
-  a refusal, a result it cannot build yet, a release row that is gone) stays
-  `pending` with its error code and pauses 2^(n-1) minutes after the n-th
-  failure, at most 60 minutes, whatever the code; the exponent is clamped
+- **Pending, retried, never skipped.** A write that fails for a reason a
+  retry can change (FerroEHR unreachable or past its timeout, a `5xx`, a
+  `404` or any `4xx` but `400` and `422`, anything from the token endpoint,
+  a refused credential, a success answer eduLIMS cannot use,
+  an EHR not created yet, an analyser result without its serial number until
+  #158) stays `pending` with its error code and pauses 2^(n-1) minutes after
+  the n-th failure, at most 60 minutes; the exponent is clamped
   before the multiply, so no count of attempts overflows the interval
   (#382). The app container retries due rows every minute
   (`src/server/plugins/result-ehr-writes.ts`). Each attempt leases its row
@@ -821,6 +825,25 @@ the eduLIMS database (S14, S15, #270). The service is `src/server/results/`.
   value, and only when its error code changes; `ferroehr_result_written`
   logs once. A written row never changes again (a trigger), as the
   released result never does.
+- **Failed for good, and shown to the administrators.** A write no retry can
+  land ends `failed` with its error code and the time
+  (`src/server/results/ehr-write-failure.ts`, #442): FerroEHR refuses the body
+  with `400` or `422` (ITS-REST 1.1.0, `contribution_create.yaml` and
+  `422.yaml`; every attempt sends the same body), a value that cannot be a
+  composition, a contribution under eduLIMS's `uid` that is not the one it
+  sent, a `409` whose contribution the read-back does not find on 3 attempts
+  (a commit not yet visible gets 1 and 2 minutes), and a release row that is
+  gone or incomplete. Anything from the token endpoint and every other status
+  stays transient, because a configuration fix can change it. The retry
+  schedule takes a failed write no more. In the same transaction it writes a
+  `lab_result_record_failed` row to the activity log with the lab, the
+  simulation, the measurement, the request and the test as ids, the reason as
+  a code and, for a refusal, the HTTP status and FerroEHR's problem code; the
+  security log stream gets `ferroehr_result_failed_final`. The team sees that
+  the result is not in the patient's record, never why. After a fix, the
+  operator puts failed writes back to pending with the host CLI
+  (`results requeue <measurement-id>|--all-failed`, `docs/deployment.md`),
+  which logs `lab_result_record_requeued` per write.
 - **What reaches FerroEHR, and what stays.** The composition carries the
   sample number and the material as the team typed them from the form. They
   are fictional by S11, and students are told not to type real data. A delete

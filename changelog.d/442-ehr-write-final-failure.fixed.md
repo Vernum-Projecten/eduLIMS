@@ -1,0 +1,1 @@
+- A result that FerroEHR refuses for good, or that cannot become a composition, no longer retries every hour without end: it ends as not written, the team sees that in its results, and administrators find the reason in the activity log (Q-REL-1, B3).

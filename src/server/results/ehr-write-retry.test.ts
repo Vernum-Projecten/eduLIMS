@@ -51,6 +51,7 @@ describe("runPendingResultWrites (the retry schedule, #148)", () => {
     expect(await runPendingResultWrites(analyserDeps(database, client))).toEqual({
       written: 0,
       pending: 0,
+      failed: 0,
     });
     expect(client.createContribution).not.toHaveBeenCalled();
   });
@@ -70,7 +71,7 @@ describe("runPendingResultWrites (the retry schedule, #148)", () => {
     const deps = analyserDeps(database, client);
     expect(await writeReleasedResult(deps, id)).toBe("pending");
     await due(database);
-    expect(await runPendingResultWrites(deps)).toEqual({ written: 1, pending: 0 });
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 1, pending: 0, failed: 0 });
     expect(stored.size).toBe(1);
     expect(client.getContribution).toHaveBeenCalledWith(w.ehrId, finalResultContributionUid(id));
     expect((await writeRow(database, id)).version_uid).toBe(VERSION);
@@ -83,8 +84,8 @@ describe("runPendingResultWrites (the retry schedule, #148)", () => {
     const { client } = ferroEhr();
     client.createContribution.mockImplementation(async () => unreachable());
     const deps = analyserDeps(database, client);
-    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1 });
-    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 0 });
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1, failed: 0 });
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 0, failed: 0 });
   });
 
   it("takes at most its limit", async () => {
@@ -100,7 +101,7 @@ describe("runPendingResultWrites (the retry schedule, #148)", () => {
     expect(second).toMatchObject({ ok: true });
     await due(database);
     const deps = analyserDeps(database, ferroEhr().client);
-    expect(await runPendingResultWrites(deps, 1)).toEqual({ written: 1, pending: 0 });
-    expect(await runPendingResultWrites(deps, 1)).toEqual({ written: 1, pending: 0 });
+    expect(await runPendingResultWrites(deps, 1)).toEqual({ written: 1, pending: 0, failed: 0 });
+    expect(await runPendingResultWrites(deps, 1)).toEqual({ written: 1, pending: 0, failed: 0 });
   });
 });

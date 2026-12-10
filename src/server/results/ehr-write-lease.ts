@@ -4,14 +4,15 @@
 // The row side of a result write to FerroEHR (#148, #382): which writes are due, the lease one
 // attempt takes on its row just before it talks to FerroEHR, and the outcome it records under
 // that lease. A run whose lease ran out and was taken over records nothing, so an overlap never
-// counts an attempt twice or overwrites the outcome of the run that holds the row.
+// counts an attempt twice or overwrites the outcome of the run that holds the row. A permanent
+// failure ends the row `failed` (#442).
 import "@tanstack/react-start/server-only";
 import { type Kysely, sql } from "kysely";
 import type { MeasurementId } from "../../lib/results.ts";
 import type { DB } from "../db/schema.gen.ts";
 
 // NOTE: no openEHR spec governs these: our own design (#148, #382). An attempt holds its row for
-// 5 minutes; the n-th failure pauses 2^(n-1) minutes, at most 60, whatever the error.
+// 5 minutes; the n-th transient failure pauses 2^(n-1) minutes, at most 60.
 export const LEASE_MINUTES = 5;
 export const MAX_PAUSE_MINUTES = 60;
 /** The smallest exponent whose power of two reaches {@link MAX_PAUSE_MINUTES}. */
@@ -84,6 +85,41 @@ export async function recordFailure(
   const row = recorded.rows[0];
   if (row === undefined) return "lost";
   return row.previous === code ? "same" : "changed";
+}
+
+/** The ids a final failure is logged with: the lab and simulation of the measurement. */
+export interface FailedWrite {
+  labId: string;
+  simulationId: string;
+  requestId: string;
+  testId: string;
+}
+
+/**
+ * Ends the write `failed` under `lease` with its error code (#442): one more attempt, the time of
+ * the failure, and no next attempt the schedule takes. Returns the ids of its measurement, or
+ * `null` when the lease was lost or this attempt would be fewer than `minAttempts`.
+ */
+export async function recordFinalFailure(
+  db: Kysely<DB>,
+  measurementId: MeasurementId,
+  lease: ResultWriteLease,
+  code: string,
+  minAttempts = 1,
+): Promise<FailedWrite | null> {
+  const failed = await sql<FailedWrite>`
+    update result_ehr_writes w
+    set attempts = w.attempts + 1,
+        state = 'failed',
+        last_error = ${code},
+        lease_id = null,
+        failed_at = now()
+    from measurements m
+    where w.measurement_id = ${measurementId} and w.state = 'pending' and w.lease_id = ${lease}
+      and m.id = w.measurement_id and w.attempts + 1 >= ${minAttempts}
+    returning m.lab_id::text as "labId", m.simulation_id::text as "simulationId",
+      m.request_id::text as "requestId", m.test_id::text as "testId"`.execute(db);
+  return failed.rows[0] ?? null;
 }
 
 /** Marks the write written under `lease`; returns `false` when the lease was lost. */

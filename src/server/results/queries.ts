@@ -112,7 +112,7 @@ function stored<T>(value: T | null | undefined, what: string): T {
  */
 function recordState(state: string | null): PatientRecordState {
   if (state === null) return "none";
-  if (state === "written" || state === "pending") return state;
+  if (state === "written" || state === "pending" || state === "failed") return state;
   throw new Error("the database holds a bad result write state");
 }
 
