@@ -26,13 +26,15 @@ export const DEMO_ANALYSERS: readonly DemoAnalyser[] = [
   },
   {
     model: "BioTek Epoch 2",
-    serialNumber: "EP2-DEMO-0001",
+    // NOTE: the serial in the invented Gen5 exports of tests/fixtures/gen5, so a demo upload of one
+    // is accepted; a Gen5 serial is letters and digits only (docs/gen5-export.md).
+    serialNumber: "EX000001",
     location: "Lab A, bench 2",
     route: "excel_upload",
   },
   {
     model: "BioTek Epoch 2",
-    serialNumber: "EP2-DEMO-0002",
+    serialNumber: "EP2DEMO0002",
     location: "Lab B, bench 1",
     route: "excel_upload",
   },

@@ -7,6 +7,13 @@ import type { DB } from "../schema.gen.ts";
 import { createTestDb } from "../test-db.ts";
 import { DEMO_ANALYSERS, seedDemoAnalysers } from "./analysers.ts";
 
+// NOTE: #159 keeps tests/ out of src/; this is readerSerialNumber of defaultSpec in the Gen5 fixtures.
+const FIXTURE_READER = "EX000001";
+
+const epochSerials = DEMO_ANALYSERS.filter((a) => a.route === "excel_upload").map(
+  (a) => a.serialNumber,
+);
+
 let db: Kysely<DB> | undefined;
 
 afterEach(async () => {
@@ -31,7 +38,20 @@ describe("seedDemoAnalysers (B3, #35)", () => {
     ]);
   });
 
-  it("uses invented serial numbers only", () => {
-    for (const analyser of DEMO_ANALYSERS) expect(analyser.serialNumber).toMatch(/-DEMO-/);
+  it("uses invented serial numbers only: a DEMO serial or the invented Gen5 fixture reader", () => {
+    for (const analyser of DEMO_ANALYSERS) {
+      expect([
+        analyser.serialNumber.includes("DEMO"),
+        analyser.serialNumber === FIXTURE_READER,
+      ]).toContain(true);
+    }
+  });
+
+  it("gives every Epoch 2 reader a serial a Gen5 export can carry (S4)", () => {
+    for (const serial of epochSerials) expect(serial).toMatch(/^[A-Za-z0-9]{1,32}$/);
+  });
+
+  it("registers the reader of the invented Gen5 exports, so a demo upload is accepted (S4)", () => {
+    expect(epochSerials).toContain(FIXTURE_READER);
   });
 });
