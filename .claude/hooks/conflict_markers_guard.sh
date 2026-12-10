@@ -21,7 +21,7 @@ else
   cwd=""
 fi
 [[ -n "${cmd:-}" ]] || exit 0
-printf '%s' "$cmd" | grep -qE 'git[[:space:]]+commit' || exit 0
+grep -qE 'git[[:space:]]+commit' <<<"$cmd" || exit 0
 
 # The checkout the command runs in: a leading `cd <dir>`, a `git -C <dir>`,
 # else the session's working directory.

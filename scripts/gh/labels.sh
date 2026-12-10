@@ -108,11 +108,11 @@ validate() {
   local old new
   while IFS=$'\t' read -r old new; do
     [[ -n "$old" ]] || continue
-    if [[ -z "$new" ]] || ! cut -f1 <<<"$rows" | grep -qxF -- "$new"; then
+    if [[ -z "$new" ]] || ! grep -qxF -- "$new" < <(cut -f1 <<<"$rows"); then
       echo "gh-labels: '$old' is renamed to '$new', which the file does not list" >&2
       bad=1
     fi
-    if cut -f1 <<<"$rows" | grep -qxF -- "$old"; then
+    if grep -qxF -- "$old" < <(cut -f1 <<<"$rows"); then
       echo "gh-labels: '$old' is renamed but still listed" >&2
       bad=1
     fi
@@ -137,8 +137,8 @@ sync() {
   local old new
   while IFS=$'\t' read -r old new; do
     [[ -n "$old" ]] || continue
-    cut -f1 <<<"$existing" | grep -qxF -- "$old" || continue
-    if cut -f1 <<<"$existing" | grep -qxF -- "$new"; then
+    grep -qxF -- "$old" < <(cut -f1 <<<"$existing") || continue
+    if grep -qxF -- "$new" < <(cut -f1 <<<"$existing"); then
       die "both '$old' and '$new' exist: move the issues to '$new' and delete '$old' by hand"
     fi
     echo "rename: $old -> $new"
@@ -162,7 +162,7 @@ sync() {
 
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
-    if cut -f1 <<<"$existing" | grep -qxF -- "$name"; then
+    if grep -qxF -- "$name" < <(cut -f1 <<<"$existing"); then
       echo "retire: $name"
       [[ "$dry" -eq 1 ]] || gh label delete "$name" --yes </dev/null >/dev/null
     fi
@@ -181,7 +181,7 @@ self_test() {
   rows="$(parse_labels)"
   # The names CI and Dependabot depend on.
   for required in no-changelog no-issue dependencies; do
-    cut -f1 <<<"$rows" | grep -qxF "$required" ||
+    grep -qxF "$required" < <(cut -f1 <<<"$rows") ||
       die "self-test failed: $LABELS_FILE lacks the '$required' label CI reads"
   done
 
