@@ -15,6 +15,7 @@ import {
   ANALYSER_STATUSES,
   EDITABLE_ANALYSER_STATUSES,
 } from "@/lib/analysers";
+import { cleanSearchText, isSearchable } from "@/lib/search-text";
 
 /** The columns the register sorts on. */
 export const ANALYSER_SORT_FIELDS = ["model", "serialNumber", "location", "updatedAt"] as const;
@@ -54,10 +55,7 @@ function searchValues<const T extends readonly [string, ...string[]]>(values: T)
 export const analyserListSearchSchema = z.object({
   q: z
     .string()
-    .transform((value) => {
-      const text = value.trim().slice(0, ANALYSER_SEARCH_MAX_LENGTH);
-      return text === "" ? undefined : text;
-    })
+    .transform((value) => cleanSearchText(value, ANALYSER_SEARCH_MAX_LENGTH))
     .optional()
     .catch(undefined),
   status: searchValues(ANALYSER_STATUSES),
@@ -78,7 +76,7 @@ function inputValues<const T extends readonly [string, ...string[]]>(values: T) 
 
 /** The input of `listAdminAnalysers`: the search params, strictly (a server function is an API). */
 export const listAnalysersInput = z.strictObject({
-  q: z.string().max(ANALYSER_SEARCH_MAX_LENGTH).optional(),
+  q: z.string().max(ANALYSER_SEARCH_MAX_LENGTH).refine(isSearchable).optional(),
   status: inputValues(ANALYSER_STATUSES),
   route: inputValues(ANALYSER_ROUTES),
   sort: z.enum(ANALYSER_SORT_FIELDS).optional(),

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { m } from "@/i18n/messages";
 import { dayIn } from "@/lib/app-day";
 import { ROLES, validateRoleSet } from "@/lib/roles";
+import { cleanSearchText, isSearchable } from "@/lib/search-text";
 import { parseSignInMethod, type SignInMethod } from "@/lib/sign-in-method";
 
 /** The user statuses the table filters on and shows. */
@@ -83,10 +84,7 @@ const signInMethodSearch = z
 export const userListSearchSchema = z.object({
   q: z
     .string()
-    .transform((value) => {
-      const text = value.trim().slice(0, SEARCH_MAX_LENGTH);
-      return text === "" ? undefined : text;
-    })
+    .transform((value) => cleanSearchText(value, SEARCH_MAX_LENGTH))
     .optional()
     .catch(undefined),
   role: searchValues(ROLES),
@@ -108,7 +106,7 @@ function inputValues<const T extends readonly [string, ...string[]]>(values: T) 
 
 /** The input of `listAdminUsers`: the search params, strictly (a server function is an API). */
 export const listUsersInput = z.strictObject({
-  q: z.string().max(SEARCH_MAX_LENGTH).optional(),
+  q: z.string().max(SEARCH_MAX_LENGTH).refine(isSearchable).optional(),
   role: inputValues(ROLES),
   provider: z
     .array(signInMethod)
