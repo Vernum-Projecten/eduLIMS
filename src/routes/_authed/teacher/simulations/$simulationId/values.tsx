@@ -48,11 +48,6 @@ function ValuesPending() {
   );
 }
 
-/**
- * The correct values and accuracy limits of a simulation as one grid (D10, D13, #401): pasted
- * from a spreadsheet, then edited cell by cell. Teacher-scoped: a student never reaches this page
- * or its data (Q-SIM-1).
- */
 /** Takes a clear back; the grid then says so in the same status line (WCAG 3.3.4). */
 function UndoButton({ undo }: Readonly<{ undo: () => Promise<void> }>) {
   const [pending, setPending] = useState(false);
@@ -73,6 +68,11 @@ function UndoButton({ undo }: Readonly<{ undo: () => Promise<void> }>) {
   );
 }
 
+/**
+ * The correct values and accuracy limits of a simulation as one grid (D10, D13, #401, #462):
+ * typed cell by cell, or pasted from a spreadsheet. Teacher-scoped: a student never reaches this
+ * page or its data (Q-SIM-1).
+ */
 function ValuesPage() {
   const { simulationId } = Route.useParams();
   const { data: page } = useSuspenseQuery(correctValuesQueryOptions(simulationId));
@@ -86,8 +86,8 @@ function ValuesPage() {
     <PageFrame
       title={m.simulation_nav_values()}
       description={m.simulation_values_description()}
-      // With no test yet, the empty state holds the one action instead (#384).
-      action={page.tests.length > 0 ? paste.button : undefined}
+      // With no test in the catalogue there is nothing to paste under (#462).
+      secondary={page.tests.length > 0 || page.options.length > 0 ? paste.button : undefined}
     >
       <p className="inline-flex items-center gap-1.5 text-muted-foreground text-sm">
         <EyeOffIcon aria-hidden="true" className="size-4 shrink-0" />
@@ -97,7 +97,7 @@ function ValuesPage() {
         {status && <span key={status.key}>{status.value.message}</span>}
         {status?.value.undo && <UndoButton undo={status.value.undo} />}
       </div>
-      <ValuesGrid simulationId={simulationId} emptyAction={paste.button} onSaved={show} />
+      <ValuesGrid simulationId={simulationId} onSaved={show} />
       {paste.dialog}
     </PageFrame>
   );

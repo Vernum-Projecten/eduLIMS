@@ -28,6 +28,7 @@ describe("the correct-value server functions (E1, Q-SIM-1)", () => {
       "getCorrectValuesFn",
       "setCorrectValuesFn",
       "removeCorrectValueFn",
+      "removeSampleValuesFn",
       "setLimitsFn",
     ]);
   });

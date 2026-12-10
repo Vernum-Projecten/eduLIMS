@@ -19,7 +19,7 @@ import {
   type World,
   world,
 } from "../simulations/test-helpers.ts";
-import { removeCorrectValue, setCorrectValues, setLimits } from "./actions.ts";
+import { removeCorrectValue, removeSampleValues, setCorrectValues, setLimits } from "./actions.ts";
 import {
   catalogueTest,
   SECRET_RED,
@@ -322,6 +322,73 @@ describe("removing a correct value (D10)", () => {
         correctValueId: row?.id ?? "",
       });
     },
+    target: (w) => ({ type: "simulation", id: w.simulationId }),
+  });
+});
+
+describe("removing the values of a sample number (D10, #462)", () => {
+  it("removes every value of the sample in one write, regardless of case, and logs each id", async () => {
+    const { db: database, w, testId } = await open();
+    const other = await catalogueTest(database, "Creatinine (invented)");
+    await set(database, w, [
+      { sampleNumber: "S-201", testId, value: "1.5" },
+      { sampleNumber: "S-201", testId: other, value: "2.5" },
+      { sampleNumber: "S-202", testId, value: "3.5" },
+    ]);
+    const stored = await database
+      .selectFrom("correct_values")
+      .select(["id", "test_id"])
+      .where("sample_number", "=", "S-201")
+      .orderBy("id")
+      .execute();
+    expect(
+      await removeSampleValues(database, w.teacher, {
+        simulationId: w.simulationId,
+        sampleNumber: "s-201",
+      }),
+    ).toEqual({ ok: true, value: { removed: 2 } });
+    expect(await values(database, w.simulationId)).toEqual([
+      expect.objectContaining({ sample_number: "S-202", test_id: testId }),
+    ]);
+    expect(await auditRows(database, "simulation_value_removed")).toEqual(
+      stored.map((row) =>
+        expect.objectContaining({
+          metadata: { test_id: row.test_id, correct_value_id: row.id },
+        }),
+      ),
+    );
+  });
+
+  it("answers value_not_found for a sample number without values and removes nothing", async () => {
+    const { db: database, w, testId } = await open();
+    await set(database, w, [{ sampleNumber: "S-201", testId, value: "1.5" }]);
+    expect(
+      await removeSampleValues(database, w.teacher, {
+        simulationId: w.simulationId,
+        sampleNumber: "S-299",
+      }),
+    ).toEqual({ ok: false, error: "value_not_found" });
+    expect(await values(database, w.simulationId)).toHaveLength(1);
+  });
+
+  it("never reaches the values of another simulation with the same sample number", async () => {
+    const { db: database, w } = await open();
+    await seedSecrets(database, w);
+    expect(
+      await removeSampleValues(database, w.outsiderTeacher, {
+        simulationId: w.outsideSimulationId,
+        sampleNumber: "S-001",
+      }),
+    ).toEqual({ ok: false, error: "value_not_found" });
+    expect(await values(database, w.simulationId)).toHaveLength(1);
+  });
+
+  teacherWriteRefusals({
+    prepare: async (database, w) => {
+      await seedSecrets(database, w);
+    },
+    call: (database, _w, actor, target) =>
+      removeSampleValues(database, actor, { simulationId: target, sampleNumber: "S-001" }),
     target: (w) => ({ type: "simulation", id: w.simulationId }),
   });
 });

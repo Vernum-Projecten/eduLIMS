@@ -89,6 +89,23 @@ export const setCorrectValuesInput = z.object({
 /** One correct value of a simulation, named by its id. */
 export const correctValueIdInput = z.object({ simulationId: id, correctValueId: id });
 
+/** The correct values of one sample number in a simulation: removing its row (#462). */
+export const sampleValuesInput = z.object({ simulationId: id, sampleNumber });
+
+/**
+ * Adding a sample number to the grid (#462): the sample number rule of a correct value, and no
+ * sample number already in the grid, regardless of case.
+ */
+export function addSampleSchema(existing: readonly string[]) {
+  const taken = new Set(existing.map((sample) => sample.trim().toLowerCase()));
+  return z.object({
+    sampleNumber: sampleNumber.refine((value) => !taken.has(value.toLowerCase()), {
+      error: () => m.correct_values_add_sample_taken(),
+    }),
+  });
+}
+export type AddSampleForm = z.input<ReturnType<typeof addSampleSchema>>;
+
 /** The correct values of one simulation. */
 export const correctValuesPageInput = z.object({ simulationId: id });
 
