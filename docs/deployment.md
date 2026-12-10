@@ -424,6 +424,69 @@ running against a schema it does not expect. Read its log with
 integrations answer; point the reverse proxy's or the institution's
 monitoring at it. `docker compose ps` shows each service's health.
 
+## Memory limits
+
+OWASP ASVS 5.0 V15.2.2 (`docs/security/vendor/asvs/en/0x24-V15-Secure-Coding-and-Architecture.md`):
+
+> Verify that the application has implemented defenses against loss of
+> availability due to functionality which is time-consuming or
+> resource-demanding, based on the documented security decisions and
+> strategies for this.
+
+The request size limits and the upload caps bound what one request can make
+the server hold (`docs/architecture.md`, "Request size limits"). The memory
+limit is the second line: a request that still makes the server allocate
+without bound takes down the eduLIMS container alone, never the host, and the
+restart policy brings it back.
+
+| Setting in `.env` | Default | What it sets |
+|---|---|---|
+| `EDULIMS_MEM_LIMIT` | `1g` | `mem_limit` of the `edulims` service: past it the kernel kills the container |
+| `EDULIMS_HEAP_MB` | `512` | `NODE_OPTIONS=--max-old-space-size=<n>`: the most heap Node.js uses, in MiB |
+
+The defaults come from a measurement of the production image under the e2e
+suite (364 journeys) with 240 uploads of 5 MiB running beside it, four at a
+time (the most the upload gate reads at once). The peak was 461 MiB of
+resident memory. The heap in use peaked at 164 MiB, and up to 366 MiB was
+outside the heap: the code, the upload buffers (155 MiB at the peak) and the
+native heap. The heap limit is three times the heap's peak, and a full heap
+plus the measured memory outside it (878 MiB) stays under the limit, with room
+for the node process the health check starts every 15 seconds.
+
+To change them, set both in `.env` and recreate the container:
+
+```sh
+docker compose up -d edulims
+```
+
+Keep `EDULIMS_HEAP_MB` near half of `EDULIMS_MEM_LIMIT`. A heap limit at or
+above the container limit lets the kernel kill the server before Node.js
+reports a full heap; a heap limit far below it ends a busy server in a heap
+error while memory is free. Watch the use with `docker stats edulims-edulims-1`
+during a simulation day, and raise both together when it nears the limit.
+
+After a kill, `docker inspect edulims-edulims-1 --format '{{.State.OOMKilled}}
+{{.RestartCount}}'` prints `true` and the number of restarts. The container
+exits with 137, `restart: unless-stopped` starts it again, and the health
+check reports it healthy once `GET /api/health` answers. A server that keeps
+being killed under normal use needs a higher limit, not more restarts.
+
+The other services have no memory limit:
+
+- **PostgreSQL:** its memory follows its own settings (`shared_buffers`,
+  `work_mem` per connection, `shm_size` here), and a kill of one backend makes
+  the server end every session and recover both databases, eduLIMS's and
+  FerroEHR's. The PostgreSQL documentation ("Linux Memory Overcommit") advises
+  keeping the kernel's out-of-memory killer away from it.
+- **FerroEHR and FerroBRIDGE:** neither takes a request from a browser:
+  eduLIMS calls FerroEHR, and FerroBRIDGE's MLLP face is off. Their use under
+  load is not measured yet, and a limit is set from a measurement, never a
+  guess.
+- **Keycloak (profile):** an optional service with its own JVM sizing; the
+  development stack's Keycloak runs on a developer's machine only.
+- **The one-shots** (`edulims-migrate`, `ferroehr-definitions`,
+  `edulims-tools`): each runs one command and exits.
+
 ## Identity providers
 
 eduLIMS signs users in through identity providers that administrators manage
