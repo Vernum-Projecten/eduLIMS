@@ -581,7 +581,7 @@ ferroehr_reference() {
   done
   rm -f "$dir"/*.bak
   # A placeholder this script does not fill would reach the operator unnoticed.
-  if grep -vE '^[[:space:]]*#' "$dir/filled.toml" | grep -qE '<[a-z-]+>'; then
+  if grep -qE '<[a-z-]+>' < <(grep -vE '^[[:space:]]*#' "$dir/filled.toml"); then
     fail "$FERROEHR_EXAMPLE: a placeholder has no throwaway value: $(grep -vE '^[[:space:]]*#' "$dir/filled.toml" | grep -oE '<[a-z-]+>' | sort -u | paste -sd ' ' -)"
     return
   fi
