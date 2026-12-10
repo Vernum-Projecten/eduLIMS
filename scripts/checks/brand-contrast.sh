@@ -17,8 +17,9 @@
 # the measurement fails here. The chart palette (`--edulims-chart-light-*` and
 # `--edulims-chart-dark-*`) must reach 3:1 on the ground it is drawn on, and the
 # application theme's destructive colour (src/styles/app.css) is measured as a
-# label on its own tints, in light and dark. BRAND_ROOT points the check at
-# another tree (the self-test uses it).
+# label on its own tints, in light and dark. The teacher dashboard's accuracy
+# colours are measured as text on their own surfaces and as an icon on the
+# background. BRAND_ROOT points the check at another tree (the self-test uses it).
 set -euo pipefail
 
 self_test() {
@@ -41,7 +42,8 @@ EOF
   write_readme() {
     BRAND_ROOT="$scratch" bash "$script" --table >"$scratch/assets/brand/README.md" 2>/dev/null
   }
-  # A theme with the given light and dark --destructive, on shadcn's neutral surfaces.
+  # A theme with the given light and dark --destructive, on shadcn's neutral surfaces, and the
+  # accuracy colours, with the light green text given as $3 (the app's by default).
   write_theme() {
     mkdir -p "$scratch/src/styles"
     cat >"$scratch/src/styles/app.css" <<EOF
@@ -51,6 +53,12 @@ EOF
   --popover: oklch(1 0 0);
   --muted: oklch(0.97 0 0);
   --destructive: $1;
+  --accuracy-green: ${3:-#166534};
+  --accuracy-green-surface: #dcfce7;
+  --accuracy-yellow: #854d0e;
+  --accuracy-yellow-surface: #fef9c3;
+  --accuracy-red: #9f1239;
+  --accuracy-red-surface: #ffe4e6;
 }
 
 :root {
@@ -60,6 +68,12 @@ EOF
     --popover: oklch(0.205 0 0);
     --muted: oklch(0.269 0 0);
     --destructive: $2;
+    --accuracy-green: #86efac;
+    --accuracy-green-surface: #052e16;
+    --accuracy-yellow: #fde047;
+    --accuracy-yellow-surface: #422006;
+    --accuracy-red: #fda4af;
+    --accuracy-red-surface: #4c0519;
   }
 }
 EOF
@@ -110,6 +124,16 @@ EOF
       return 1
     }
   done
+  write_theme "#9f0712" "#ffc9c9"
+
+  # An accuracy colour under 4.5:1 on its own surface fails (Tailwind green-500 on green-100).
+  write_theme "#9f0712" "#ffc9c9" "#22c55e"
+  status=0
+  BRAND_ROOT="$scratch" bash "$script" >/dev/null 2>&1 || status=$?
+  [[ $status -ne 0 ]] || {
+    echo "self-test: an accuracy colour under 4.5:1 on its surface passed" >&2
+    return 1
+  }
   write_theme "#9f0712" "#ffc9c9"
 
   # A token with no claim fails.
@@ -321,6 +345,37 @@ check_theme() {
   return "$count"
 }
 
+# check_accuracy: the teacher dashboard's accuracy colours (G-03). A released cell draws its value
+# and icon in --accuracy-<status> on --accuracy-<status>-surface (4.5:1, SC 1.4.3); the board's
+# summary header draws the status icon in --accuracy-<status> on --background (3:1, SC 1.4.11).
+# Prints a line per failing pair; returns the number of failures.
+check_accuracy() {
+  local count=0 scheme status fg surface bg ratio
+  for scheme in light dark; do
+    bg=$(theme_value "$scheme" background)
+    for status in green yellow red; do
+      fg=$(theme_value "$scheme" "accuracy-$status")
+      surface=$(theme_value "$scheme" "accuracy-$status-surface")
+      if [[ -z "$fg" || -z "$surface" || -z "$bg" ]]; then
+        echo "brand-contrast: $THEME has no $scheme --accuracy-$status, its surface or --background" >&2
+        count=$((count + 1))
+        continue
+      fi
+      ratio=$(theme_ratio "$fg" 1 0 "$surface")
+      if [[ "$ratio" == unparsed ]] || awk -v r="$ratio" 'BEGIN { exit !(r < 4.5) }'; then
+        echo "brand-contrast: $THEME $scheme --accuracy-$status on its surface measures $ratio:1, below 4.5:1" >&2
+        count=$((count + 1))
+      fi
+      ratio=$(theme_ratio "$fg" 1 0 "$bg")
+      if [[ "$ratio" == unparsed ]] || awk -v r="$ratio" 'BEGIN { exit !(r < 3) }'; then
+        echo "brand-contrast: $THEME $scheme --accuracy-$status on --background measures $ratio:1, below 3:1" >&2
+        count=$((count + 1))
+      fi
+    done
+  done
+  return "$count"
+}
+
 failures=0
 table=""
 while IFS=$'\t' read -r name value claim; do
@@ -370,6 +425,9 @@ done <<<"$table"
 theme_failures=0
 check_theme || theme_failures=$?
 failures=$((failures + theme_failures))
+accuracy_failures=0
+check_accuracy || accuracy_failures=$?
+failures=$((failures + accuracy_failures))
 
 if ((failures > 0)); then
   echo "brand-contrast: $failures claims do not match the measurement" >&2
@@ -377,4 +435,4 @@ if ((failures > 0)); then
   exit 1
 fi
 
-echo "brand-contrast: every token's claim matches what it measures ($(grep -c . <<<"$ROWS") tokens), and the theme's destructive colour holds 4.5:1 ($(grep -c . <<<"$THEME_PAIRS") pairs)."
+echo "brand-contrast: every token's claim matches what it measures ($(grep -c . <<<"$ROWS") tokens), the theme's destructive colour holds 4.5:1 ($(grep -c . <<<"$THEME_PAIRS") pairs), and the accuracy colours hold 4.5:1 on their surfaces and 3:1 on the background."

@@ -3,17 +3,18 @@
 
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { DashboardEmpty } from "@/components/dashboard/dashboard-empty";
-import { portalPageTitle, SectionPlaceholder } from "@/components/portal/portal-pages";
+import { DashboardView } from "@/components/dashboard/dashboard-view";
+import { portalPageTitle } from "@/components/portal/portal-pages";
 import { PageFrame } from "@/components/shell/page-frame";
 import { RouteErrorState } from "@/components/shell/route-error";
 import { Skeleton } from "@/components/ui/skeleton";
-import { m } from "@/i18n/messages";
 import { portalNavigation, sectionOf } from "@/lib/navigation";
-import { runningSimulationQueryOptions } from "@/server/dashboard/query-options";
+import { dashboardQueryOptions } from "@/server/dashboard/query-options";
+import { dashboardSearch } from "@/server/dashboard/schemas";
 
 export const Route = createFileRoute("/_authed/teacher/dashboard")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(runningSimulationQueryOptions()),
+  validateSearch: dashboardSearch,
+  loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQueryOptions()),
   head: () => ({
     meta: [
       { title: portalPageTitle(portalNavigation("teacher"), sectionOf("teacher", "dashboard")) },
@@ -21,28 +22,30 @@ export const Route = createFileRoute("/_authed/teacher/dashboard")({
   }),
   pendingComponent: DashboardPending,
   errorComponent: RouteErrorState,
-  component: Page,
+  component: DashboardPage,
 });
 
 function DashboardPending() {
   const section = sectionOf("teacher", "dashboard");
   return (
     <PageFrame title={section.label()} description={section.description()}>
-      <Skeleton className="h-48 w-full" />
+      <Skeleton className="h-64 w-full" />
     </PageFrame>
   );
 }
 
-// TODO(#271): the board of the running simulation replaces the placeholder.
-function Page() {
-  const section = sectionOf("teacher", "dashboard");
-  const { data } = useSuspenseQuery(runningSimulationQueryOptions());
-  if (data.kind === "running") {
-    return <SectionPlaceholder section={section} body={m.teacher_dashboard_coming()} />;
-  }
+function DashboardPage() {
+  const { sort } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { data, isFetching } = useSuspenseQuery(dashboardQueryOptions());
   return (
-    <PageFrame title={section.label()} description={section.description()}>
-      <DashboardEmpty kind={data.kind} />
-    </PageFrame>
+    <DashboardView
+      read={data}
+      busy={isFetching}
+      sort={sort}
+      onSort={(next) =>
+        navigate({ search: { sort: next === "board" ? undefined : next }, replace: true })
+      }
+    />
   );
 }
