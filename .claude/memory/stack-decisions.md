@@ -1,6 +1,6 @@
 ---
 name: stack-decisions
-description: "The eduLIMS stack as bootstrapped (commit 506a3b1): TanStack Start full SSR on Vite 8 + Nitro, TypeScript 7 native tsc, React 19, TanStack Router/Query/Form/Table, Tailwind 4, shadcn/ui radix-nova, Biome 2.6, Vitest 5, Kysely on PostgreSQL 18, better-auth with the SSO plugin (runtime OIDC and SAML providers), Node 26 LTS, pnpm 12"
+description: "The eduLIMS stack as bootstrapped (commit 506a3b1): TanStack Start full SSR on Vite 8 + Nitro, TypeScript 7 native tsc, React 19, TanStack Router/Query/Form/Table, Tailwind 4, shadcn/ui radix-nova, Biome 2.6, Vitest 5, Kysely on PostgreSQL 19, better-auth with the SSO plugin (runtime OIDC and SAML providers), Node 26 LTS, pnpm 12"
 metadata:
   type: project
 ---
@@ -17,12 +17,12 @@ The bootstrap settled the frontend and backend framework:
 - **Language and tooling:** TypeScript 7 with the native `tsc`, Biome 2.6 for
   format and lint, Vitest 5 with v8 coverage (70% thresholds), Playwright with
   axe for e2e.
-- **Data:** Kysely on PostgreSQL 18 (one server, two databases: eduLIMS and
+- **Data:** Kysely on PostgreSQL 19 (one server, two databases: eduLIMS and
   FerroEHR). Measurements in FerroEHR over openEHR REST and AQL. Kysely is
   confirmed over Drizzle (owner, 2026-11-11): better-auth's own PostgreSQL
   adapter is Kysely and migrations stay hand-reviewed; revisit Drizzle only
   once its 1.0 is stable.
-- **Real PostgreSQL 18 everywhere:** development (`pnpm dev:db`, the
+- **Real PostgreSQL 19 everywhere:** development (`pnpm dev:db`, the
   `compose.dev.yaml` stack), unit tests (a run database beside
   `edulims_test`, a rolled-back transaction per test) and e2e (a run
   database beside `edulims_e2e`); PGlite was removed (owner:

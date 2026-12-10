@@ -73,7 +73,7 @@ enforceable discipline.
   version), and a fixable HIGH or CRITICAL finding stops the tag. This is the
   "scan dependencies in the pipeline" measure of risk R-05.
 - **Base images and Compose service images are pinned by digest**
-  (`postgres:18.x@sha256:…`), and Dependabot (`docker`) bumps them.
+  (`postgres:19.x@sha256:…`), and Dependabot (`docker`) bumps them.
 - **Releases are immutable:** a bad cut is fixed by a new patch version, never
   a retag.
 - **Exact versions everywhere:** `package.json` carries exact versions

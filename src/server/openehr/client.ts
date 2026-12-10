@@ -77,7 +77,7 @@ export interface OpenEhrClient {
   /**
    * Returns the conformance manifest: `OPTIONS` on the base path (ITS-REST 1.1.0, System API,
    * "Options and Conformance"). It sends no credential: the System API declares `security: []`
-   * and FerroEHR serves it unauthenticated (FerroEHR book v5.7.0, `security.md`).
+   * and FerroEHR serves it unauthenticated (FerroEHR book v6.0.0-rc7, `security.md`).
    */
   options(call?: { timeoutMs?: number }): Promise<OpenEhrResult<ConformanceManifest>>;
   /** Returns the ADL 1.4 templates, ordered by `template_id` (Definition API, "List templates"). */
