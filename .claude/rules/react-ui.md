@@ -205,8 +205,8 @@ definitions) and <https://tanstack.com/charts/latest>, never from memory.
   the student's own team and nothing else: no correct value, no accuracy
   status, no limit a teacher set, no suggested limit, no interpretation of a
   result and no other team's work, in the markup, the loader data or a hidden
-  field. The ranking is not built in this iteration (D14, O3), so no screen
-  shows one.
+  field. The ranking is a teacher-only leaderboard on the dashboard (owner,
+  2026-11-20, #271); students never see a ranking.
 - **The tolerance warning is the one check a team gets (S15).** It shows
   before the release is confirmed, with an icon and text, and uses only the
   limits the team entered itself. The team decides. A test without a

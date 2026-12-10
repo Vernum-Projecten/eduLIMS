@@ -10,8 +10,10 @@ import {
   type LucideIcon,
   TriangleAlertIcon,
 } from "lucide-react";
+import { m } from "@/i18n/messages";
 import type { AccuracyStatus } from "@/lib/dashboard";
 import type { BoardCell } from "@/lib/dashboard-board";
+import { cn } from "@/lib/utils";
 
 /** How a cell looks: its icon and its theme classes. Never colour alone (WCAG 1.4.1, Q-ACC-2). */
 export interface CellLook {
@@ -45,4 +47,33 @@ export function cellLook(cell: BoardCell | undefined): CellLook {
     icon: cell.state === "measured" ? FlaskConicalIcon : CircleDashedIcon,
     className: NEUTRAL,
   };
+}
+
+const LEGEND: readonly { status: AccuracyStatus; meaning: () => string }[] = [
+  { status: "green", meaning: () => m.dashboard_legend_green() },
+  { status: "yellow", meaning: () => m.dashboard_legend_yellow() },
+  { status: "red", meaning: () => m.dashboard_legend_red() },
+];
+
+/**
+ * The legend of the accuracy status above the board (G-03, D13): each status with its icon, its
+ * word and what it means, visible to everyone, so the colour is never needed (WCAG 1.4.1).
+ */
+export function AccuracyLegend() {
+  return (
+    <ul
+      aria-label={m.dashboard_legend_label()}
+      className="flex flex-col gap-1 text-sm sm:flex-row sm:flex-wrap sm:gap-x-6"
+    >
+      {LEGEND.map(({ status, meaning }) => {
+        const Icon = STATUS_MARK[status].icon;
+        return (
+          <li key={status} className="flex items-center gap-1.5">
+            <Icon aria-hidden="true" className={cn("size-4 shrink-0", STATUS_MARK[status].text)} />
+            <span>{meaning()}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }

@@ -45,9 +45,13 @@ read.
   open, counted from the server's time of the read. A released result of a
   test without limits says "No limits" and has no colour. A sample and test
   the lab has not requested says "Not requested".
-- **The details of a cell** show on focus and on hover: the correct value,
-  the lab's value, the turnaround time, the accuracy status, and the tests the
-  team recorded as not offered on that request (#398).
+- **The details of a cell** open in a popover on Enter, Space, a click or a
+  tap, and Escape returns focus to the cell: the correct value, the lab's
+  value, the turnaround time, the accuracy status, and the tests the team
+  recorded as not offered on that request (#398).
+- **A legend** above the board names each colour in words with its icon:
+  green within the yellow limit, yellow beyond it but within the red limit,
+  red beyond the red limit.
 - **Summary columns** come first in each row: the number of green, yellow and
   red results, released of requested, the median turnaround time (G-01), and
   the number of tests the team recorded as not offered over its requests
@@ -62,8 +66,9 @@ read.
 
 The board is a real table with row and column headers, in a named region that
 takes keyboard focus and scrolls on its own, so the page reflows at 320 px.
-The position and lab columns stay in view while the cells scroll, and from
-the `xl` breakpoint the summary columns stay too. Each cell is a button named
+The lab column stays in view while the cells scroll; from the `sm`
+breakpoint the position column stays too, and from `xl` the summary columns.
+Below `sm` the lab column is narrower, so a cell at 320 px has room. Each cell is a button named
 "lab, sample, test: value, status", or "lab, sample, test: state". A cell
 keeps its focus across a refresh, also when the rows change order or the
 cell changes state.
@@ -146,6 +151,22 @@ Every status on the dashboard is a colour with an icon and text (Q-ACC-2,
 R-09). That holds for the accuracy status (green, yellow, red) and for the
 mark on the released measurement. A user who cannot tell the colours apart
 reads the same status from the icon and the text.
+
+## The bound of the read
+
+Every open dashboard reads the board every 15 seconds, so the read is bounded
+by the simulation's answer model, not by everything the labs recorded
+(ASVS V15.1.3, V15.2.2):
+
+- The requested tests come back only for a sample number and test that have
+  a correct value; a request outside the answer model returns no row. A lab's
+  rows are at most its requests for those samples times their tests.
+- Requests are reached through the simulation's labs (`requests_lab_id_idx`),
+  the correct value through `correct_values_key`, and the measurements are
+  counted once, grouped per sample and test.
+- Every read carries the session user's teacher row and the running state of
+  the simulation, so a teacher removed or a finish committed during a read
+  returns nothing.
 
 ## Who sees it
 

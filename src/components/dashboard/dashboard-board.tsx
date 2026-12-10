@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Ruben Talstra
 // SPDX-License-Identifier: Apache-2.0
 
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type FocusEvent, type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import { LabLogo } from "@/components/simulations/lab-logo";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Table,
   TableBody,
@@ -12,7 +13,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { m } from "@/i18n/messages";
 import type { AccuracyStatus, BoardSort } from "@/lib/dashboard";
 import { orderBoard } from "@/lib/dashboard";
@@ -30,8 +30,10 @@ import { cn } from "@/lib/utils";
 import { cellLook, STATUS_MARK } from "./accuracy-mark";
 
 // NOTE: owner 2026-11-20 on #271; the lab and its summary stay in view while the cells scroll.
-// Below `xl` only the position and the lab stay, so a narrow screen keeps room for the cells.
+// Below `sm` only a narrow lab column stays and below `xl` the position too (WCAG 1.4.10).
 const STICKY = "sticky z-10 bg-background";
+const POSITION_COLUMN = "w-12 min-w-12 bg-background sm:sticky sm:left-0 sm:z-10";
+const LAB_COLUMN = cn(STICKY, "left-0 w-28 min-w-28 sm:left-12 sm:w-48 sm:min-w-48");
 const SUMMARY = [
   { id: "green", width: "w-16 min-w-16", left: "xl:left-[15rem]" },
   { id: "yellow", width: "w-16 min-w-16", left: "xl:left-[19rem]" },
@@ -73,7 +75,9 @@ function summaryText(id: SummaryId, summary: BoardLab["summary"]): string {
         requested: formatNumber(summary.requested),
       });
     case "median":
-      return summary.medianTurnaroundMs === null ? "—" : formatDuration(summary.medianTurnaroundMs);
+      return summary.medianTurnaroundMs === null
+        ? m.dashboard_median_none()
+        : formatDuration(summary.medianTurnaroundMs);
     default: {
       const unknown: never = id;
       return unknown;
@@ -87,20 +91,28 @@ function cellId(labId: string, columnKey: string): string {
 }
 
 /**
- * Keeps keyboard focus on the focused cell across a refresh (WCAG 2.4.3, 2.4.7). A new order of
- * the rows moves their DOM nodes, and a browser may drop focus from a node it moves; the cell is
- * found again by its stable id and focused without scrolling.
+ * Keeps keyboard focus on the focused cell across a refresh (WCAG 2.4.3, 2.4.7). The region's
+ * focus events record the focused cell by its stable id; when a refresh leaves focus on the body
+ * (a browser may drop it from a node that moves or is replaced), the cell is found again by that
+ * id and focused without scrolling. A cell the user leaves for the page is forgotten.
  */
 function useKeepCellFocus(region: RefObject<HTMLElement | null>) {
   const focused = useRef<string | null>(null);
-  // Read in render, before React commits the new order, while the focused cell still has focus.
-  if (typeof document !== "undefined") {
-    const active = document.activeElement;
-    focused.current =
-      active instanceof HTMLElement && region.current?.contains(active)
-        ? (active.dataset["cell"] ?? null)
-        : null;
-  }
+  const onFocus = useCallback((event: FocusEvent<HTMLElement>) => {
+    focused.current = event.target.dataset["cell"] ?? null;
+  }, []);
+  const onBlur = useCallback(
+    (event: FocusEvent<HTMLElement>) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && region.current?.contains(next)) return;
+      const left = event.target;
+      // A cell still in the document was left by the user; a removed one was replaced.
+      queueMicrotask(() => {
+        if (left.isConnected) focused.current = null;
+      });
+    },
+    [region],
+  );
   useLayoutEffect(() => {
     const id = focused.current;
     const active = document.activeElement;
@@ -108,6 +120,7 @@ function useKeepCellFocus(region: RefObject<HTMLElement | null>) {
     const target = region.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(id)}"]`);
     target?.focus({ preventScroll: true });
   });
+  return { onFocus, onBlur };
 }
 
 function Detail({ label, value }: Readonly<{ label: string; value: string }>) {
@@ -119,7 +132,10 @@ function Detail({ label, value }: Readonly<{ label: string; value: string }>) {
   );
 }
 
-/** One cell of the board: its value or state as text with an icon, and the details on focus. */
+/**
+ * One cell of the board: its value or state as text with an icon. It opens its details in a
+ * popover on Enter, Space, a click or a tap; Escape closes it and returns focus to the cell.
+ */
 function Cell({
   lab,
   column,
@@ -137,26 +153,26 @@ function Cell({
   let text: string = m.dashboard_state_not_requested();
   if (cell?.state === "released") text = formatDecimal(cell.value);
   else if (cell !== undefined) text = pendingText(cell, readAt);
-  const button = (
-    <button
-      type="button"
-      aria-label={label}
-      data-cell={cellId(lab.labId, column.key)}
-      className={cn(
-        "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-        look.className,
-      )}
-    >
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="truncate tabular-nums">{text}</span>
-    </button>
-  );
-  // The tooltip wraps every cell, so a cell that changes state keeps its button and its focus.
+  // The popover wraps every cell, so a cell that changes state keeps its button and its focus.
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent side="top" className="block">
-        <dl className="flex min-w-48 flex-col gap-1">
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          data-cell={cellId(lab.labId, column.key)}
+          className={cn(
+            "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring",
+            look.className,
+          )}
+        >
+          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="truncate tabular-nums">{text}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="top" aria-label={label} className="w-64">
+        <p className="font-medium">{label}</p>
+        <dl className="flex flex-col gap-1">
           <Detail
             label={m.dashboard_detail_correct()}
             value={valueWithUnit(column.correctValue, column)}
@@ -193,8 +209,8 @@ function Cell({
             />
           )}
         </dl>
-      </TooltipContent>
-    </Tooltip>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -228,24 +244,26 @@ export function DashboardBoard({
     sort,
   );
   const region = useRef<HTMLElement>(null);
-  useKeepCellFocus(region);
+  const focus = useKeepCellFocus(region);
   return (
     <section
       ref={region}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
       aria-label={m.dashboard_board_label({ name })}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (WCAG 2.1.1).
       tabIndex={0}
-      className="relative max-h-[70svh] overflow-auto rounded-lg border outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&>[data-slot=table-container]]:overflow-visible"
+      className="relative max-h-[70svh] scroll-pt-20 scroll-pl-28 overflow-auto rounded-lg border outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:scroll-pl-60 xl:scroll-pl-[40rem] [&>[data-slot=table-container]]:overflow-visible"
     >
       <Table>
         <TableCaption className="sr-only">{m.dashboard_board_caption()}</TableCaption>
         <TableHeader className="sticky top-0 z-20 bg-background shadow-[inset_0_-1px_0_var(--color-border)]">
           <TableRow className="hover:bg-transparent">
-            <TableHead scope="col" className={cn(STICKY, "left-0 w-12 min-w-12")}>
+            <TableHead scope="col" className={POSITION_COLUMN}>
               <span className="sr-only">{m.dashboard_col_position()}</span>
               <span aria-hidden="true">#</span>
             </TableHead>
-            <TableHead scope="col" className={cn(STICKY, "left-12 w-48 min-w-48")}>
+            <TableHead scope="col" className={LAB_COLUMN}>
               {m.dashboard_col_lab()}
             </TableHead>
             {SUMMARY.map((column) => {
@@ -287,20 +305,23 @@ export function DashboardBoard({
             const cells = new Map(lab.cells.map((cell) => [cell.key, cell]));
             return (
               <TableRow key={lab.labId} className="hover:bg-transparent">
-                <TableCell className={cn(STICKY, "left-0 font-semibold tabular-nums")}>
+                <TableCell className={cn(POSITION_COLUMN, "font-semibold tabular-nums")}>
                   <span className="sr-only">
                     {m.dashboard_position({ position: String(lab.position) })}
                   </span>
                   <span aria-hidden="true">{formatNumber(lab.position)}</span>
                 </TableCell>
-                <TableHead scope="row" className={cn(STICKY, "left-12 font-medium")}>
+                <TableHead
+                  scope="row"
+                  className={cn(LAB_COLUMN, "whitespace-normal font-medium sm:whitespace-nowrap")}
+                >
                   <span className="flex items-center gap-2">
                     <LabLogo
                       src={lab.logoVersion === null ? null : labLogoSrc(lab.labId, lab.logoVersion)}
                       alt=""
                       size="sm"
                     />
-                    <span className="truncate">{lab.name}</span>
+                    <span className="min-w-0 break-words sm:truncate">{lab.name}</span>
                   </span>
                 </TableHead>
                 {SUMMARY.map((column) => (

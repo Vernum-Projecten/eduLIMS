@@ -16,17 +16,14 @@ import { inLocale } from "./test-helpers";
 const COLUMN: BoardColumn = {
   key: "test-1:s-001",
   sampleNumber: "S-001",
-  testId: "test-1",
   testName: "HbA1c (invented)",
   unit: "mmol/mol",
   correctValue: asCorrectValue("48"),
-  limits: { kind: "absolute", yellow: "2", red: "5" },
 };
 
 const READ_AT = "2026-11-19T10:00:00.000Z";
 const BASE = {
   key: COLUMN.key,
-  requestId: "request-1",
   enteredAt: "2026-11-19T09:35:00.000Z",
   notOffered: [],
 };

@@ -3,25 +3,21 @@
 
 // The shape of the teacher dashboard's board (D11, #271): teacher-scoped only, since a column
 // carries the correct value and the limits (Q-SIM-1). No `@/` imports.
-import type { AccuracyLimits, CorrectValue } from "./correct-values.ts";
+import type { CorrectValue } from "./correct-values.ts";
 import type { AccuracyStatus } from "./dashboard.ts";
 
 /** One column of the board: a sample number and a test of the answer model (#401). */
 export interface BoardColumn {
   key: string;
   sampleNumber: string;
-  testId: string;
   testName: string;
   unit: string | null;
   correctValue: CorrectValue;
-  /** The teacher's limits of the test (D13); `null` while none are set. */
-  limits: AccuracyLimits | null;
 }
 
 interface CellBase {
   /** The {@link BoardColumn.key} of the cell's column. */
   key: string;
-  requestId: string;
   /** The server's time of entry of the request (Q-SIM-2). */
   enteredAt: string;
   /** The tests the team recorded as not offered on the request (#398), as written. */

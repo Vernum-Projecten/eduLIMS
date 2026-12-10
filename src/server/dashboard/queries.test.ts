@@ -15,7 +15,7 @@ import { releaseResult } from "../results/release.ts";
 import { measure, type ResultsWorld, resultsWorld } from "../results/test-helpers.ts";
 import { finishSimulation } from "../simulations/state.ts";
 import { NOW, type Person, world } from "../simulations/test-helpers.ts";
-import { columnKey, readTeacherDashboard } from "./queries.ts";
+import { columnKey, readRequested, readTeacherDashboard } from "./queries.ts";
 
 const READ_AT = new Date("2026-11-19T10:00:00Z");
 
@@ -109,6 +109,18 @@ describe("which simulation the dashboard shows (#386)", () => {
     expect(read).toEqual({ kind: "not_taught" });
   });
 
+  it("tells a co-teacher removed from the simulation only that it is not theirs (D10, D11)", async () => {
+    const { database, w } = await open();
+    await database
+      .deleteFrom("simulation_teachers")
+      .where("simulation_id", "=", w.simulationId)
+      .where("user_id", "=", w.coTeacher.id)
+      .execute();
+    expect(await readTeacherDashboard(database, w.coTeacher, READ_AT)).toEqual({
+      kind: "not_taught",
+    });
+  });
+
   it("shows the board to a co-teacher, with the same rights (D10)", async () => {
     const { database, w } = await open();
     const read = board(await readTeacherDashboard(database, w.coTeacher, READ_AT));
@@ -167,7 +179,7 @@ describe("the board (D11, G-01, G-03)", () => {
     const { database, w } = await open();
     const key = columnKey("S-001", w.hba1c);
     expect(cellOf(await readTeacherDashboard(database, w.teacher, READ_AT), w.labId, key)).toEqual(
-      expect.objectContaining({ state: "open", requestId: w.requestId }),
+      expect.objectContaining({ state: "open" }),
     );
     await measure(database, w, "5.9");
     expect(
@@ -267,15 +279,81 @@ describe("the board (D11, G-01, G-03)", () => {
   it("takes a lab's earliest request for a sample and test", async () => {
     const { database, w } = await open();
     const patientId = await patientIn(database, w.student, w.labId);
+    // The later request carries a test not offered, so the cell shows which request it took.
     await requestFor(database, w.student, w.labId, patientId, [w.hba1c], {
       samples: [{ sampleNumber: "S-001", material: "whole blood" }],
+      notOffered: [{ name: "Invented test L", remark: null }],
     });
     const cell = cellOf(
       await readTeacherDashboard(database, w.teacher, READ_AT),
       w.labId,
       columnKey("S-001", w.hba1c),
     );
-    expect(cell?.requestId).toBe(w.requestId);
+    expect(cell?.notOffered).toEqual([]);
+  });
+});
+
+describe("what the read sends (Q-SIM-1, ASVS V15.3.1)", () => {
+  it("sends exactly the fields the screen shows, and no limit or id it does not need", async () => {
+    const { database, w } = await open();
+    await release(database, w, "5.1");
+    const read = board(await readTeacherDashboard(database, w.teacher, READ_AT));
+    expect(Object.keys(read).sort()).toEqual(["columns", "kind", "labs", "readAt", "simulation"]);
+    expect(Object.keys(read.columns[0] ?? {}).sort()).toEqual([
+      "correctValue",
+      "key",
+      "sampleNumber",
+      "testName",
+      "unit",
+    ]);
+    const lab = read.labs.find((row) => row.labId === w.labId);
+    expect(Object.keys(lab ?? {}).sort()).toEqual([
+      "cells",
+      "labId",
+      "logoVersion",
+      "name",
+      "notOffered",
+      "summary",
+    ]);
+    const released = cellOf(read, w.labId, columnKey("S-001", w.hba1c));
+    expect(Object.keys(released ?? {}).sort()).toEqual([
+      "enteredAt",
+      "key",
+      "notOffered",
+      "releasedAt",
+      "state",
+      "status",
+      "turnaroundMs",
+      "value",
+    ]);
+    const pending = cellOf(read, w.labId, columnKey("S-001", w.crp));
+    expect(Object.keys(pending ?? {}).sort()).toEqual(["enteredAt", "key", "notOffered", "state"]);
+  });
+});
+
+describe("the bound of the polled read (ASVS V15.2.2)", () => {
+  it("returns no row for a request outside the answer model", async () => {
+    const { database, w } = await open();
+    const patientId = await patientIn(database, w.student, w.labId);
+    const outside = await requestFor(database, w.student, w.labId, patientId, [w.crp], {
+      samples: [{ sampleNumber: "S-999", material: "whole blood" }],
+    });
+    const rows = await readRequested(database, w.simulationId, w.teacher.id);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.map((row) => row.request_id)).not.toContain(outside.requestId);
+    expect(rows.every((row) => row.sample_number.toLowerCase() === "s-001")).toBe(true);
+  });
+
+  it("returns no row of a simulation the actor does not teach (D11)", async () => {
+    const { database, w } = await open();
+    expect(await readRequested(database, w.simulationId, w.outsiderTeacher.id)).toEqual([]);
+    expect(await readRequested(database, w.outsideSimulationId, w.teacher.id)).toEqual([]);
+  });
+
+  it("returns no row once the simulation is finished, though the teacher row remains", async () => {
+    const { database, w } = await open();
+    await finishSimulation(database, w.teacher, { simulationId: w.simulationId }, NOW);
+    expect(await readRequested(database, w.simulationId, w.teacher.id)).toEqual([]);
   });
 });
 

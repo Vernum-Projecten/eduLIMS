@@ -45,7 +45,7 @@ export function accuracyStatusLabel(status: AccuracyStatus | null): string {
 /** Returns a value with its column's unit, in the active locale's decimal separator. */
 export function valueWithUnit(value: string, column: Pick<BoardColumn, "unit">): string {
   const text = formatDecimal(value);
-  return column.unit ? `${text} ${column.unit}` : text;
+  return column.unit ? m.dashboard_value_unit({ value: text, unit: column.unit }) : text;
 }
 
 /**
@@ -78,5 +78,8 @@ export function cellLabel(
  */
 export function pendingText(cell: BoardCell, readAt: string): string {
   const state = cell.state === "measured" ? m.dashboard_state_measured() : m.dashboard_state_open();
-  return `${state}, ${formatDuration(Date.parse(readAt) - Date.parse(cell.enteredAt))}`;
+  return m.dashboard_pending({
+    state,
+    duration: formatDuration(Date.parse(readAt) - Date.parse(cell.enteredAt)),
+  });
 }

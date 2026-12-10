@@ -79,13 +79,28 @@ test("a teacher follows the running simulation on one board, by the keyboard (D1
     }),
   ).toBeVisible();
 
-  // The keyboard reaches the region, then the cells; focus shows the cell's details.
+  // A visible legend names each colour in words (WCAG 1.4.1).
+  await expect(page.getByRole("list", { name: "What the colours mean" })).toContainText(
+    "Red: beyond the red limit",
+  );
+
+  // Tab goes from the sort toggle into the region, then to the first cell; Enter opens its
+  // details, Escape closes them and returns focus to the cell.
   await expectHydrated(green);
-  await region.focus();
+  const leaderboard = page.getByRole("radio", { name: "Leaderboard" });
+  await leaderboard.focus();
+  await page.keyboard.press("Tab");
   await expect(region).toBeFocused();
-  await green.focus();
-  await expect(page.getByRole("tooltip")).toContainText("Correct value");
-  await expect(page.getByRole("tooltip")).toContainText("10 mmol/L");
+  await page.keyboard.press("Tab");
+  await expect(green).toBeFocused();
+  await page.keyboard.press("Enter");
+  const details = page.getByRole("dialog");
+  await expect(details).toContainText("Correct value");
+  await expect(details).toContainText("10 mmol/L");
+  await axe(page);
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(green).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(open).toBeFocused();
   await releaseOpenCell(world);
@@ -134,12 +149,31 @@ test("the board reflows at 320 px and passes axe in light, dark and Dutch (WCAG 
   await devLogin(page, TEACHER);
   await page.setViewportSize({ width: 320, height: 720 });
   await openDashboard(page);
-  await expect(board(page, world)).toBeVisible();
+  const region = board(page, world);
+  await expect(region).toBeVisible();
   const scrolls = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(scrolls).toBe(false);
   await axe(page);
+
+  // The last cell of the first row, reached by Tab, sits wholly inside the region and clear of
+  // the sticky lab column.
+  const last = region.getByRole("button", {
+    name: `${world.first}, ${world.samples[2]}, ${world.test}: Not requested`,
+  });
+  await expectHydrated(last);
+  await region.focus();
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press("Tab");
+  await expect(last).toBeFocused();
+  const box = await last.boundingBox();
+  const area = await region.boundingBox();
+  const lab = await region.getByRole("rowheader", { name: world.first }).boundingBox();
+  if (!box || !area || !lab) throw new Error("no layout box");
+  expect(box.x).toBeGreaterThanOrEqual(lab.x + lab.width - 1);
+  expect(box.x + box.width).toBeLessThanOrEqual(area.x + area.width + 1);
+  expect(box.y).toBeGreaterThanOrEqual(area.y - 1);
+  expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height + 1);
   for (const [theme, locale] of [
     ["dark", "en"],
     ["light", "nl"],
