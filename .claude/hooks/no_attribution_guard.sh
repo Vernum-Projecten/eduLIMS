@@ -22,12 +22,12 @@ else
 fi
 [[ -n "${cmd:-}" ]] || exit 0
 
-if ! printf '%s' "$cmd" | grep -qiE 'git[[:space:]]+(commit|push|tag)|gh[[:space:]]+(pr|issue|release)[[:space:]]+(create|edit|comment|review)'; then
+if ! grep -qiE 'git[[:space:]]+(commit|push|tag)|gh[[:space:]]+(pr|issue|release)[[:space:]]+(create|edit|comment|review)' <<<"$cmd"; then
   exit 0
 fi
 
 pattern='co-authored-by:.*(claude|anthropic|copilot|openai|\[bot\])|generated[[:space:]]+(with|by)[[:space:]]+.*(claude|copilot|chatgpt)|claude\.com/claude-code|noreply@anthropic\.com|🤖|assisted-by:|ai-assisted|anthropic[[:space:]]+claude'
-if printf '%s' "$cmd" | grep -qiE "$pattern"; then
+if grep -qiE "$pattern" <<<"$cmd"; then
   echo "BLOCKED: this command carries AI/Claude attribution (Co-Authored-By, 'Generated with', a robot emoji, an ai-assisted label). Remove every such line and retry. Commit, PR, issue and release text describe only the change (CLAUDE.md hard rule)." >&2
   exit 2
 fi

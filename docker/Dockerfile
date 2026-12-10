@@ -44,8 +44,8 @@ FROM --platform=$BUILDPLATFORM docker.io/library/node:26.13.1-trixie@sha256:e18c
 # pnpm 12 canonicalises its working directory first and stops when that
 # directory is gone (#217).
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-ARG PNPM_VERSION=12.21.0
-ARG PNPM_INTEGRITY=sha512-Zv2CeO4ok1zpUXktNDZ/869cQyonVkRYIwKVM4NbjaUpu+C+UTCv1W7QcT+4eJ5Hutgtk71a4v5UsVVi1idu8A==
+ARG PNPM_VERSION=12.28.0
+ARG PNPM_INTEGRITY=sha512-Hb5zvDuXWpKAPLWLXmXnYawi5gmQ5rxbXYm3PfYW7sdKruX4MpDd1ij+wpiP6Gn7+4gRf2iiyGxdElvatzITaQ==
 WORKDIR /tmp/pnpm
 RUN tarball="$(npm pack --silent "pnpm@${PNPM_VERSION}")" \
  && got="sha512-$(openssl dgst -sha512 -binary "${tarball}" | openssl base64 -A)" \
@@ -101,7 +101,7 @@ FROM output-${OUTPUT} AS output
 # root-owned, and writes nothing, so compose runs it with a read-only root
 # filesystem. With no arguments it migrates (CMD); operators pass another
 # command (`docker compose run --rm edulims-migrate admin grant <email>`).
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1d736cf8b5716c07a245301f92717143215d248fd55771ee1936ef4b3302e531 AS tools
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:ffa8a7545403036c94ec76674b5dbac2d425af2d679147cdf3e30180071487b7 AS tools
 
 ARG VERSION=dev
 ARG REVISION=unknown
@@ -132,7 +132,7 @@ LABEL org.opencontainers.image.title="eduLIMS tools" \
 # /etc/passwd with the nonroot user (uid 65532). No shell, no package manager,
 # no npm. docs/deployment.md records why this base and not node:26-slim or
 # Chainguard's node image.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1d736cf8b5716c07a245301f92717143215d248fd55771ee1936ef4b3302e531 AS runtime
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:ffa8a7545403036c94ec76674b5dbac2d425af2d679147cdf3e30180071487b7 AS runtime
 
 ARG VERSION=dev
 ARG REVISION=unknown

@@ -58,18 +58,18 @@ for word in ${cmd//[;&|()<>]/ }; do
 done
 set +f
 if [[ -n "$named" ]]; then
-  if printf '%s' "$cmd" | grep -qE 'git[[:space:]]+([^;&|]*[[:space:]])?add[[:space:]]'; then
+  if grep -qE 'git[[:space:]]+([^;&|]*[[:space:]])?add[[:space:]]' <<<"$cmd"; then
     echo "BLOCKED: $named must never be committed (.gitignore keeps .env and .env.*; only .env.example is tracked)." >&2
     exit 2
   fi
-  if ! printf '%s' "$cmd" | grep -qE '^[[:space:]]*(git[[:space:]]+(status|check-ignore|ls-files|log|commit)([[:space:]]|$)|gh[[:space:]])'; then
+  if ! grep -qE '^[[:space:]]*(git[[:space:]]+(status|check-ignore|ls-files|log|commit)([[:space:]]|$)|gh[[:space:]])' <<<"$cmd"; then
     echo "BLOCKED: this command reads or moves an environment file ($named). Secrets stay out of the session; use .env.example for names and ask the owner for values." >&2
     exit 2
   fi
 fi
 
 # git commit while an env file is staged.
-if printf '%s' "$cmd" | grep -qE 'git[[:space:]]+([^;&|]*[[:space:]])?commit'; then
+if grep -qE 'git[[:space:]]+([^;&|]*[[:space:]])?commit' <<<"$cmd"; then
   dir="$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null || true)"
   dir="${dir:-${CLAUDE_PROJECT_DIR:-.}}"
   if git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1; then
