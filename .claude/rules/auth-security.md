@@ -175,9 +175,9 @@ without login. This file is how the code meets them.
   team reads them, and the teachers of the simulation see them and every
   change to them (S13).
 - **Derived data leaks too.** The dashboard queries (G-01, G-03) apply the
-  same ownership filter as the detail queries. The ranking (D14, G-04) is
-  not built in this iteration (O3), so no query computes one and no student
-  reads one.
+  same ownership filter as the detail queries. The ranking (D14, G-04) is a
+  teacher-only leaderboard on the dashboard (owner, 2026-11-20, #271),
+  computed from the teacher's own read; students never see a ranking.
 - **The lab number is a team's own (S12, R-11).** eduLIMS gives each sample
   a lab number that is unique across the teams of every simulation, and a team
   reads only the lab numbers of its own samples. An analyser result is

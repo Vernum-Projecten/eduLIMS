@@ -29,7 +29,8 @@ waiting addresses are eduLIMS's own tables (ADR 0021); one lab per student
 per simulation and one waiting place per address per simulation are primary
 keys.
 A request has no urgent flag and no time target in this iteration (D12, O1),
-and nothing stores a ranking (D14, O3).
+and nothing stores a ranking: the teacher's leaderboard is computed on each
+read (D14, #271).
 Both databases run on one PostgreSQL 19 server, each with its own database
 user: the eduLIMS app user never has rights on the FerroEHR database.
 
