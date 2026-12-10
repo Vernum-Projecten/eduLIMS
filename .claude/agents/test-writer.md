@@ -42,7 +42,7 @@ Non-negotiables:
   student numbers or e-mail addresses, and never a patient, a request form or
   a correct value from the teachers' simulation material (Q-PRIV-4).
 - **Real dependencies where it matters:** database tests run against
-  PostgreSQL 18 in a transaction that rolls back; do not mock Kysely. Stub
+  PostgreSQL 19 in a transaction that rolls back; do not mock Kysely. Stub
   FerroEHR at the HTTP layer in unit tests.
 - **E2E** asserts by role and label, runs the axe scan with the WCAG 2.1 A and
   AA tags on every page it visits, and drives the main task by keyboard.

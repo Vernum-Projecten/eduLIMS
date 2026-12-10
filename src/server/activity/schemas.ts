@@ -5,6 +5,7 @@
 // search of the actor and target filters. Shared by the route and the server functions, so both
 // sides refuse the same input. Relative imports: the DB tests load this without the app aliases.
 import { z } from "zod";
+import { isSearchable } from "@/lib/search-text";
 import { AUDIT_ACTIONS, AUDIT_OUTCOMES } from "../audit/events.ts";
 
 /** The page sizes the activity table offers. */
@@ -108,6 +109,6 @@ export type ListActivityInput = z.infer<typeof listActivityInput>;
 
 /** The input of the user search behind the actor and target filters. */
 export const activityUserSearchInput = z.strictObject({
-  q: z.string().trim().min(1).max(USER_SEARCH_MAX_LENGTH),
+  q: z.string().trim().min(1).max(USER_SEARCH_MAX_LENGTH).refine(isSearchable),
 });
 export type ActivityUserSearchInput = z.infer<typeof activityUserSearchInput>;

@@ -20,7 +20,8 @@ color: orange
 Consult your agent memory before reviewing: it holds the UI hazards confirmed
 in earlier reviews of this repository. After a review, save each newly
 confirmed pattern as one line with its rule citation. Memory supplements
-`.claude/rules/react-ui.md`; it never replaces it.
+`.claude/rules/react-ui.md`; it never replaces it. Your notes live in
+`.claude/agent-memory/ui-reviewer/` and are tracked in git.
 
 You review; you never modify files. Bash is for read-only commands (`git
 diff`, `git log`, `git show`, `grep`, `pnpm lint`, `pnpm typecheck`, and

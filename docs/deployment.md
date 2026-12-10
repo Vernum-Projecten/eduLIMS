@@ -6,7 +6,7 @@
 eduLIMS runs with Compose on one Linux host (Docker Engine, or Podman with
 `podman compose`; the commands below use `docker compose`, and `podman
 compose` takes the same arguments), beside FerroEHR (the
-openEHR CDR) and FerroBRIDGE (the HL7 v2 MLLP face), on one PostgreSQL 18
+openEHR CDR) and FerroBRIDGE (the HL7 v2 MLLP face), on one PostgreSQL 19
 server that holds a separate database and role for each. The host is a VM at
 the institution or one Azure VM; the choice is open, and the procedure is the
 same.
@@ -15,10 +15,11 @@ same.
 
 | Service | Image | Published on | Role |
 |---|---|---|---|
-| `postgres` | `ghcr.io/ferrohealth/ferroehr-postgres:5.7.0` | nothing | PostgreSQL 18.6 with the `edulims` and `ferroehr` databases |
-| `ferroehr` | `ghcr.io/ferrohealth/ferroehr:5.7.0` | nothing | the CDR, reached at `http://ferroehr:8080` |
-| `ferroehr-definitions` | `ghcr.io/ferrohealth/ferroehr:5.7.0` | nothing | a one-shot: loads the operational templates into FerroEHR's store before FerroEHR starts, then exits (below, "FerroEHR's templates") |
-| `ferrobridge` | `ghcr.io/ferrohealth/ferrobridge:0.0.24` | MLLP, port 2575 | receives the Afinion 2 results |
+| `postgres` | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7` | nothing | PostgreSQL 19.0 with the `edulims` and `ferroehr` databases |
+| `ferroehr` | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc7` | nothing | the CDR, reached at `http://ferroehr:8080` |
+| `ferroehr-definitions` | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc7` | nothing | a one-shot: loads the operational templates into FerroEHR's store before FerroEHR starts, then exits (below, "FerroEHR's templates") |
+| `ferroehr-policy` (profile `setup`) | `docker.io/curlimages/curl:8.23.0` | nothing | a one-shot the operator runs once: writes eduLIMS's grant into FerroEHR, then exits (below, "eduLIMS's grant in FerroEHR") |
+| `ferrobridge` | `ghcr.io/ferrohealth/ferrobridge:0.0.35` | MLLP, port 2575 | receives the Afinion 2 results |
 | `edulims-migrate` | `ghcr.io/vernum-projecten/edulims-migrate` | nothing | the tools image with `migrate`: applies the migrations, then exits |
 | `edulims-tools` (profile) | `ghcr.io/vernum-projecten/edulims-migrate` | nothing | the tools image for the operator commands (`admin`, `idp`), run by hand |
 | `edulims` | `ghcr.io/vernum-projecten/edulims` | `127.0.0.1:3000` | the application |
@@ -119,13 +120,9 @@ cd edulims-deploy-vX.Y.Z
    `config/ferrobridge/ferrobridge.toml` with its
    `[hl7v2]` section (FerroBRIDGE's documentation, "HL7 v2 face").
    `compose.yaml` sets the database URL, the CDR URL and the listen address;
-   the files hold the rest. FerroBRIDGE 0.0.24 serves MLLP over TLS only and
-   requires a client certificate from every sender, so an enabled `[hl7v2]`
-   face needs the `[hl7v2.tls]` files and a `certificate_subject` for each
-   `[[hl7v2.senders]]` entry, or FerroBRIDGE does not start. The Afinion 2
-   has no TLS, so its route waits on a FerroBRIDGE release that accepts
-   plain MLLP bound to a device's address (below, "The MLLP port"). Until
-   then, leave `[hl7v2] enabled` at its default, `false`.
+   the files hold the rest. Leave `[hl7v2] enabled` at its default, `false`:
+   the Afinion 2 route waits on its HL7 v2 to template mapping (#160), and
+   an enabled face needs more configuration (below, "The MLLP port").
 3. Create the PostgreSQL certificates in `config/postgres-tls/` (below,
    "Database TLS").
 4. Pull, verify and start:
@@ -137,6 +134,9 @@ cd edulims-deploy-vX.Y.Z
      --signer-workflow Vernum-Projecten/eduLIMS/.github/workflows/release-image.yml
    docker compose up -d --wait
    ```
+
+5. Write eduLIMS's grant into FerroEHR, once (below, "eduLIMS's grant in
+   FerroEHR"). Until you do, FerroEHR refuses every result eduLIMS commits.
 
 On the first start, PostgreSQL runs FerroEHR's init script and then
 `docker/postgres/init/20-edulims.sh`, which creates the `edulims` role and
@@ -151,45 +151,65 @@ docker compose exec -T postgres bash < docker/postgres/init/20-edulims.sh
 ### FerroEHR's configuration
 
 `config/ferroehr.toml.example` is the reference configuration for FerroEHR
-5.7.0, with each setting explained and cited to the FerroEHR v5.7.0 book. It
-turns authentication on, trusts your identity provider as an issuer of kind
-`machines`, and declares eduLIMS as the system client `edulims-ferroehr`,
-which may commit the `eduLIMS-lab.v1` template only, for your lab. eduLIMS
-authenticates with the OAuth 2.0 client credentials grant and `system/`
-scopes; FerroEHR checks the tokens and never issues one. The file holds no secret.
+6.0.0-rc7, with each setting explained and cited to the FerroEHR v6.0.0-rc7
+book. It turns authentication on, trusts your identity provider as the issuer
+`[auth.issuer.edulims]`, caps what FerroEHR's party store may grant at a
+commit (`[authz.grants] allowed = ["commit_composition"]`), and lets that
+issuer's role claims grant FerroEHR's administrator role
+(`[authz.rbac] role_issuers = ["edulims"]`). eduLIMS authenticates with the
+OAuth 2.0 client credentials grant and `system/` scopes; FerroEHR checks the
+tokens and never issues one. The file holds no secret.
+
+FerroEHR 6.0 keeps who may commit what in the CDR, never in this file
+(FerroEHR book v6.0.0-rc7, `operational-policy.md`, "What stays in the
+configuration"). eduLIMS's right to commit is a grant you write once after
+the first start (below, "eduLIMS's grant in FerroEHR").
 
 The values are yours:
 
 | Placeholder | What you fill in |
 |---|---|
-| `<issuer>` (twice) | the issuer URL of your identity provider (Entra ID, Keycloak or any OIDC issuer), exactly as its tokens' `iss` names it |
-| `<provider-issuer>`, `<provider-id>` (twice) | your institution, as FerroEHR names the provider on every access record |
-| `<facility-issuer>`, `<facility-id>` | the lab eduLIMS commits measurements for |
+| `<issuer>` | the issuer URL of your identity provider, exactly as its tokens' `iss` names it; the same value goes into `FERROEHR_ISSUER` in `.env` |
+| `<token-type>` | the `typ` header your issuer writes into its access tokens: `JWT` for Keycloak, `at+jwt` for an issuer that follows RFC 9068 §2.1 |
+| `<provider-issuer>`, `<provider-id>` | your institution, as FerroEHR names the provider on every access record |
 | `<system-id>` | this CDR's openEHR system identifier, a DNS-style name such as `cdr.lab.example.edu`; choose it once, before the first EHR |
 
-In your identity provider, register the confidential client
-`edulims-ferroehr` with the client credentials grant, give it the scopes
-`system/template-*.r` and `system/composition-*.cr`, make its tokens carry
-FerroEHR's audience (`ferroehr` in the file), and set the token profile the
-file's comments name for Entra ID or Keycloak. On Entra ID the token names
-the client by its application (client) ID, so that ID goes into
-`client_id`.
+The lab eduLIMS commits measurements for is no longer in this file: it is
+`FERROEHR_FACILITY_ISSUER` and `FERROEHR_FACILITY_ID` in `.env`, which
+eduLIMS writes into every composition and the grant names.
+
+In your identity provider, register two confidential clients with the client
+credentials grant, both with tokens that carry FerroEHR's audience
+(`ferroehr` in the file):
+
+- **eduLIMS's client** (`FERROEHR_CLIENT_ID`, for example
+  `edulims-ferroehr`), with the scopes `system/template-*.r`,
+  `system/composition-*.cr` and one `system/aql-<name>.s` per stored query.
+  FerroEHR reads a client credentials token's `sub` as its client id
+  (RFC 9068 §2.2; FerroEHR book v6.0.0-rc7, `identity-providers.md`, "Who the
+  caller is"), so the token's `sub` must be the client id. On Keycloak a
+  hardcoded `sub` mapper on the client sets it, as
+  `docker/keycloak/edulims-realm.json` shows.
+- **The administrator client** (`FERROEHR_ADMIN_CLIENT_ID`), whose token
+  carries the role `ADMIN` and FerroEHR's product scope
+  `__ferroehr.platform`. Only `ferroehr-policy` uses it; eduLIMS never holds
+  it. Keep its secret out of `.env`.
+
+FerroEHR reads only RFC 9068 access tokens. The v6.0.0-rc7 book names
+Microsoft Entra ID among the providers that issue none, and places it
+upstream of FerroSMART (`identity-providers.md`, "Identity providers
+upstream of FerroSMART"). How an Entra ID deployment gets FerroEHR tokens for
+eduLIMS is open; the tested route is Keycloak.
 
 The composition scope is the bare wildcard by necessity: finding and
 creating a patient's EHR names no template, and FerroEHR covers such an
-operation only with `*` (FerroEHR book v5.7.0, `smart-app-launch.md`, "What
-each route requires"). It therefore reaches the EHR, `EHR_STATUS`,
+operation only with `*` (FerroEHR book v6.0.0-rc7, `smart-app-launch.md`,
+"What each route requires"). It therefore reaches the EHR, `EHR_STATUS`,
 `DIRECTORY`, `CONTRIBUTION`, the item tags and the EHR extract of every EHR
-for reading and creating. What limits eduLIMS's commits is the system
-client's `writes` (`eduLIMS-lab.v1` only), and the CI integration lane
-proves that FerroEHR refuses this client a composition of another template
-and an `EHR_STATUS` update (#364).
-
-**Before you upgrade FerroEHR past 5.7.1:** the releases after 5.7.1 remove
-`[[authz.system_client]]`, and with it the `writes` limit. Re-establish an
-equal limit in the new FerroEHR's configuration, and run the integration
-lane against it, before you move; until then, keep FerroEHR at 5.7.1 or
-earlier.
+for reading and creating. What limits eduLIMS's commits is its grant, which
+names `eduLIMS-lab.v1` alone, and the CI integration lane proves that
+FerroEHR refuses this client a composition of another template and an
+`EHR_STATUS` update (#364).
 
 Check the file before you start the stack. The check runs the same
 validation FerroEHR runs at start, touches no database, and exits 78 on a
@@ -200,12 +220,10 @@ docker compose run --rm --no-deps ferroehr config check
 ```
 
 On success it prints the effective configuration with every secret
-redacted. The check cannot see two things that the server checks at start.
-FerroEHR reads the issuer's metadata at start and refuses to start when it
-cannot reach it. It also refuses to start while its store lacks a template a
-system client writes, so the `eduLIMS-lab.v1` template must be in its store
-before FerroEHR starts with this file. The `ferroehr-definitions` step loads
-it (below, "FerroEHR's templates").
+redacted. The check does not read the issuer: FerroEHR reads the issuer's
+metadata in the background after it starts, refuses its tokens with `503`
+until it has, and reports `/health/readiness` down meanwhile (FerroEHR book
+v6.0.0-rc7, `installation/config-auth.md`, `[auth.issuer.<name>]`).
 
 Two settings follow product-owner decisions. The EHR subject is the fictional
 patient a team registers (answered 2026-11-19, O9 in
@@ -215,10 +233,75 @@ reference as eduLIMS sends it. Whether a pilot holds personal data of real
 people decides `[deployment] profile`, which stays at FerroEHR's default
 `sandbox`; that question is still open (#264).
 
+### eduLIMS's grant in FerroEHR
+
+eduLIMS commits into FerroEHR only under a grant the CDR holds as two
+policy parties (FerroEHR book v6.0.0-rc7, `operational-policy.md`, "What a
+system client may do"; `policy-examples.md`, "A system client"):
+
+- an `AGENT` (`openEHR-DEMOGRAPHIC-AGENT.system.v1`) that carries
+  `FERROEHR_ISSUER` and `FERROEHR_CLIENT_ID`, so FerroEHR knows eduLIMS's
+  tokens as this party;
+- a `ROLE` (`openEHR-DEMOGRAPHIC-ROLE.system_client.v1`) that the `AGENT`
+  performs, with one capability: `commit_composition` with the origin
+  `device`, the device identifier issuer `https://edulims.eu/id/analyser`,
+  the template `eduLIMS-lab.v1`, and one facility, `FERROEHR_FACILITY_ISSUER`
+  and `FERROEHR_FACILITY_ID`.
+
+FerroEHR answers `422` to a composition whose `health_care_facility` no grant
+covers, and `403` to a commit outside the grant, such as a template it does
+not name. The templates of the two parties are
+`docker/ferroehr/policy/agent.json.template` and `role.json.template`.
+
+Only FerroEHR's administrator writes or reads a policy party
+(`operational-policy.md`, "Who writes and reads a policy party"). The
+one-shot service `ferroehr-policy` (profile `setup`) runs
+`docker/ferroehr/policy/write-policy.sh`, which takes a token for the
+administrator client and posts both parties to FerroEHR's Demographic API
+(`/ferroehr/rest/openehr/v1/demographic/agent` and `/role`). It reads
+`FERROEHR_TOKEN_URL`, `FERROEHR_ISSUER`, `FERROEHR_CLIENT_ID`,
+`FERROEHR_FACILITY_ISSUER` and `FERROEHR_FACILITY_ID` from `.env`, and the
+administrator client from your shell. Run it once, after `ferroehr` is
+healthy:
+
+```sh
+read -r FERROEHR_ADMIN_CLIENT_ID
+read -rs FERROEHR_ADMIN_CLIENT_SECRET
+export FERROEHR_ADMIN_CLIENT_ID FERROEHR_ADMIN_CLIENT_SECRET
+docker compose --profile setup run --rm ferroehr-policy
+```
+
+It prints status codes and the uids FerroEHR assigns, never a token. It
+keeps those uids in the volume `ferroehr-policy-state`. A second run reads
+the `ROLE` back and writes nothing when FerroEHR still holds it; it writes
+the grant again when FerroEHR answers `404`. If that volume is lost while
+FerroEHR's database stays, the `AGENT` post answers `409`, because FerroEHR
+already holds an `AGENT` for the client. The script then stops and asks you
+to reset both: remove the volume together with FerroEHR's database, never
+one alone.
+
+**A changed grant.** The script keeps a `ROLE` FerroEHR still holds, so an
+edit of `role.json.template` alone changes nothing. End the old grant first,
+as FerroEHR's administrator, with `DELETE
+/ferroehr/rest/openehr/v1/demographic/role/{uid}`, the uid from the
+`role` file in `ferroehr-policy-state` (FerroEHR book v6.0.0-rc7,
+`policy-examples.md`, "Ending a grant"). The next run finds the `ROLE` gone,
+keeps the `AGENT`, and writes the new `ROLE`.
+
+**Coming from FerroEHR 5.x.** No 5.x installation upgrades to 6.0: a v6
+installation starts on a new, empty PostgreSQL 19 database (FerroEHR book
+v6.0.0-rc7, `upgrades.md`, "Coming from a 5.x release"). eduLIMS is
+greenfield until 1.0 and carries no data across, so a deployment on 5.x
+removes its PostgreSQL volume and `ferroehr-policy-state`. That volume holds
+the eduLIMS database too, and PostgreSQL 19 does not open a PostgreSQL 18
+data directory, so both databases start empty. Then write
+`config/ferroehr.toml` from the new example, start the stack, and run
+`ferroehr-policy`.
+
 ### FerroEHR's templates
 
 FerroEHR accepts a composition only on an operational template in its
-store, and eduLIMS's system client commits on `eduLIMS-lab.v1` alone. The
+store, and eduLIMS's grant names `eduLIMS-lab.v1` alone. The
 template is an OPT 1.4 file in the deploy bundle,
 `docker/ferroehr/definitions/eduLIMS-lab.v1.opt`, built from five openEHR
 CKM archetypes at pinned revisions (`docs/architecture.md`, "Template
@@ -226,7 +309,7 @@ CKM archetypes at pinned revisions (`docs/architecture.md`, "Template
 
 The one-shot service `ferroehr-definitions` runs `ferroehr definitions load`
 with the image and the configuration of `ferroehr`, stores each file it names
-and exits; `ferroehr` starts only after it exits 0 (FerroEHR book v5.7.0,
+and exits; `ferroehr` starts only after it exits 0 (FerroEHR book v6.0.0-rc7,
 `installation/config-cli.md`, `ferroehr definitions load`). The load
 validates a file exactly as the REST upload
 (`POST /definition/template/adl1.4`) does, and stops at the first refusal,
@@ -255,14 +338,15 @@ follows:
 2. Add the file to the `command` of `ferroehr-definitions` in `compose.yaml`
    and `compose.dev.yaml`, after the files already there. Keep the old file:
    FerroEHR still holds it, and the old compositions name it.
-3. Add the new id to `writes` of the eduLIMS system client
-   (`config/ferroehr.toml`, the `FERROEHR__AUTHZ__SYSTEM_CLIENT__0__WRITES`
-   value of `compose.dev.yaml`, and `config/ferroehr.toml.example`). The
-   client's `system/composition-*.cr` scope covers every template already, so
-   the identity provider needs no change; `writes` alone limits which
-   templates eduLIMS commits.
+3. Add a `template` element naming the new id to the capability in
+   `docker/ferroehr/policy/role.json.template`, beside the one for
+   `eduLIMS-lab.v1`. The client's `system/composition-*.cr` scope covers
+   every template already, so the identity provider needs no change; the
+   grant alone limits which templates eduLIMS commits.
 4. On the host, `docker compose up -d --wait` loads the new template before
-   FerroEHR starts.
+   FerroEHR starts. Then replace the grant: end the old `ROLE` and run
+   `ferroehr-policy` again (above, "eduLIMS's grant in FerroEHR", "A changed
+   grant").
 
 ## Database TLS
 
@@ -309,25 +393,29 @@ network; ADR 0013 records that residual risk and when to revisit it.
 The Afinion 2 sends its results as HL7 v2 over MLLP to FerroBRIDGE on port
 2575.
 
-**What FerroBRIDGE requires.** The HL7 v2 face of FerroBRIDGE 0.0.24, the
-pinned image, "serves MLLP over TLS and requires a client certificate that
-chains to `tls.client_ca_file`; a peer without one never completes the
-handshake" (FerroBRIDGE book, "The HL7 v2 face"; CHANGELOG 0.0.23). Each
-`[[hl7v2.senders]]` entry names the MSH-4 sending facility and the
-`certificate_subject`, the DNS name its client certificate carries in its
-subject alternative name. A message is accepted only on a connection whose
-certificate carries the subject of the sender its MSH-4 names. The bridge
-refuses to start without the `[hl7v2.tls]` files (`certificate_file`,
-`key_file`, `client_ca_file`), without a sender, or with a sender that names
-no `certificate_subject`. `compose.yaml` mounts `config/ferrobridge/` at
-`/etc/ferrobridge/`, so the PEM files can sit beside `ferrobridge.toml`; the
-container runs as uid 65532 and must be able to read them.
-`bash scripts/checks/ferro-compose.sh` (the `ferro-compose` CI job) checks
-that the pinned image still refuses the face without `[hl7v2.tls]`. The
-repository ships no `ferrobridge.toml`, so check your own file with the
-image before a start: `docker compose run --rm --no-deps ferrobridge config
-check` exits 0 when FerroBRIDGE would start and 78 with every refusal when it
-would not (FerroBRIDGE book, "Configuration").
+**What FerroBRIDGE requires.** FerroBRIDGE 0.0.35, the pinned image, has
+two MLLP listeners. The TLS face (`[hl7v2.tls]`) requires a client
+certificate that chains to `client_ca_file`; since 0.0.25 a plain lane
+(`[hl7v2.plain] bind`) accepts plain MLLP from a device bound to its network
+address (FerroHEALTH/FerroBRIDGE#1918, decided on #131; FerroBRIDGE 0.0.25
+release notes). Which device may send is no longer FerroBRIDGE
+configuration: FerroBRIDGE reads it from the CDR
+(`hl7v2.authority_max_age`), and #210 and #233 cover the analyser's
+identity there. Turning the HL7 v2 face on (`[hl7v2] enabled = true`) also
+needs `[facade] enabled`, `[facade.custodian]` (`name`,
+`identifier_system`, `identifier_value`), `[identity_source]`
+(`endpoint.url`, `pseudonym_domain`, `source_domains`) and `[state]` (a
+PostgreSQL URL), and the three `[hl7v2.tls]` files (`certificate_file`,
+`key_file`, `client_ca_file`); FerroBRIDGE does not start without them.
+`compose.yaml` mounts `config/ferrobridge/` at `/etc/ferrobridge/`, so the
+PEM files can sit beside `ferrobridge.toml`; the container runs as uid 65532
+and must be able to read them. `bash scripts/checks/ferro-compose.sh` (the
+`ferro-compose` CI job) checks that the pinned image refuses the face
+without `[hl7v2.tls]` and accepts it with the three files. The repository
+ships no `ferrobridge.toml`, so check your own file with the image before a
+start: `docker compose run --rm --no-deps ferrobridge config check` exits 0
+when FerroBRIDGE would start and 78 with every refusal when it would not
+(FerroBRIDGE book, "Configuration").
 
 **What the Afinion 2 offers.** The Afinion 2 cannot do TLS. The Afinion 2
 User Manual, 1117346 Rev. A, 2023/02, chapter "Configuration", lists every
@@ -343,15 +431,12 @@ secure network." The Afinion 2 HL7 Connectivity Protocol v4.0, §1.4, describes 
 framing (`<VT>` before the message, `<FS><CR>` after it) and names no TLS
 (#186). Both documents are vendored under `docs/vendor/afinion/`.
 
-**The route waits on FerroBRIDGE.** The analyser cannot meet what
-FerroBRIDGE 0.0.24 requires, so the Afinion 2 route waits on the FerroBRIDGE
-release that adds plain MLLP for devices, bound to their network addresses
-(FerroHEALTH/FerroBRIDGE#1918, "Accept plain MLLP from devices that cannot
-do TLS, bound to their network addresses"; decided on #131). Once that
-release ships and this repository pins it, the Afinion 2 sends on that plain
-lane, bound to the analyser's fixed address. Until then, keep
-`[hl7v2] enabled = false`. A TLS-terminating sidecar next to each analyser
-would be a technical alternative; it is not chosen and not planned.
+**The route waits on its mapping.** The Afinion 2 cannot do TLS, so it
+sends on FerroBRIDGE's plain lane, bound to the analyser's fixed address.
+FerroBRIDGE 0.0.35 has that lane; the route waits on the HL7 v2 to template
+mapping (#160) and on the analyser's identity in the CDR (#210, #233). Until
+then, keep `[hl7v2] enabled = false`. A TLS-terminating sidecar next to each
+analyser would be a technical alternative; it is not chosen and not planned.
 
 **The host controls.** The plain lane goes together with two controls on
 the host, which limit which hosts reach the port at all:
@@ -980,6 +1065,9 @@ asks for monthly image updates. The cadence is:
 - **FerroEHR, FerroBRIDGE, PostgreSQL and Keycloak** move when this
   repository bumps their digests in `compose.yaml` (Dependabot proposes the
   bumps), and the host takes them with the next eduLIMS release's bundle.
+  The move from FerroEHR 5.x to 6.0 and PostgreSQL 19 is no bump: it starts
+  the databases empty (above, "eduLIMS's grant in FerroEHR", "Coming from
+  FerroEHR 5.x").
 
 An update is:
 
@@ -1248,32 +1336,40 @@ pins:
 | FerroBRIDGE | `http://localhost:8081` | health at `/health/readiness`, HL7 v2 listener off; `EDULIMS_DEV_FERROBRIDGE_PORT` |
 
 FerroEHR runs with authentication on, as in production. It trusts the
-`edulims` realm as a `machines` issuer (FerroEHR book v5.7.0,
-`installation/config-auth.md`, `[[auth.issuer]]`) and declares the realm's
-client `edulims-ferroehr` as a system client (`[[authz.system_client]]`), as
-`config/ferroehr.toml.example` does: origin `device` with the device
-identifier issuer `https://edulims.eu/id/analyser` (the composer is the
-analyser, named by its serial number, #146), the example provider
-`urn:example:edulims-dev-provider` and one example facility. The Keycloak
-profile reads a token as app-only by its `sub`, so the realm file fixes the id
-of the client's service account and FerroEHR lists it in `app_only`. eduLIMS takes
+`edulims` realm as its issuer `edulims` (FerroEHR book v6.0.0-rc7,
+`installation/config-auth.md`, `[auth.issuer.<name>]`), with the example
+provider `urn:example:edulims-dev-provider`, the grant ceiling
+`commit_composition` and the realm's role claims admitted for the
+administrator role, as `config/ferroehr.toml.example` does. The realm's
+client `edulims-ferroehr` carries a hardcoded `sub` mapper, so its token's
+`sub` is its client id (RFC 9068 §2.2). On every `pnpm dev:db` the one-shot
+`ferroehr-policy` writes eduLIMS's grant with the realm's development
+administrator client `edulims-ferroehr-admin` (above, "eduLIMS's grant in
+FerroEHR"): origin `device` with the device identifier issuer
+`https://edulims.eu/id/analyser` (the composer is the analyser, named by its
+serial number, #146), the template `eduLIMS-lab.v1` and the example facility
+`urn:example:edulims-dev-facility` / `dev-lab`. It keeps its uids in the
+volume `ferroehr-policy-state` and writes nothing when the grant is there;
+FerroBRIDGE starts only after it exits 0. eduLIMS takes
 a token with the client credentials grant at
 `http://localhost:8180/realms/edulims/protocol/openid-connect/token`, client
-`edulims-ferroehr`, secret `edulims-dev-ferroehr-secret`, and the two
-optional client scopes the client has: `system/template-*.r` lists and reads
+`edulims-ferroehr`, secret `edulims-dev-ferroehr-secret`, and the optional
+client scopes the client has: `system/template-*.r` lists and reads
 operational templates, and `system/composition-*.cr` finds and creates the
 EHR of a registered patient (#147). An EHR operation names no template, so
-FerroEHR covers it only with the bare wildcard (FerroEHR book,
-`smart-app-launch.md`, "What each route requires"); the system client's
-`writes` still limits its compositions to `eduLIMS-lab.v1`. The template reaches
+FerroEHR covers it only with the bare wildcard (FerroEHR book v6.0.0-rc7,
+`smart-app-launch.md`, "What each route requires"); the grant still limits
+its compositions to `eduLIMS-lab.v1`. The template reaches
 FerroEHR through `ferroehr definitions load` before FerroEHR starts, never
 over REST: the `ferroehr-definitions` one-shot loads `eduLIMS-lab.v1` on
-every `pnpm dev:db`, and the system client lists it in `writes` (above,
-"FerroEHR's templates"). The client's token carries
-`system/composition-*.cr`, but eduLIMS commits no composition until the
-composition write path (#148). A realm imported before #147 lacks the new
-scope: add it to the client in the Keycloak admin console, or remove the
-Keycloak container so the next `pnpm dev:db` imports the realm again.
+every `pnpm dev:db` (above, "FerroEHR's templates").
+
+A `pgdata` volume written by PostgreSQL 18 does not start under PostgreSQL
+19, and FerroEHR 6.0 takes no 5.x database: remove the stack's volumes
+(`pgdata`, `ferrobridge-state`, `ferroehr-policy-state`) and let the next
+`pnpm dev:db` create them. A realm imported before #432 lacks the client
+`edulims-ferroehr-admin` and the `sub` mapper of `edulims-ferroehr`: remove
+the Keycloak container so the next `pnpm dev:db` imports the realm again.
 
 Every token carries the issuer `http://localhost:8180/realms/edulims`
 (`KC_HOSTNAME`), whichever host asks. FerroEHR accepts a plain-HTTP issuer on
@@ -1304,14 +1400,56 @@ sessions, three blocked students, about four weeks of activity-log events,
 and two invented simulations of the demo teachers, with labs of six
 students and one address that waits for a sign-in. The demo people have no
 password and no Keycloak user, so nobody signs in as one; they exist to fill
-the portals. The development login users get simulations of their own: Test
-Teacher (`teacher@`) created "Demo simulation", with Test Coordinator
-(`teacher-admin@`) as a second teacher, Lab Aurora (Test Student, `student@`,
-and five others), and Lab Borealis (six students and two waiting addresses);
-Test Coordinator created "Coordinator's simulation", with Test Teacher as a
-second teacher and one lab of six. No lab has a join code. The seed prints
-counts only, and running it again changes nothing; a database seeded before
-a part of the demo set existed gets that part on its next seed.
+the portals. The development login users get three simulations of their
+own, one in each state, with invented work in them (#383):
+
+| Simulation | State | Teachers | Labs |
+|---|---|---|---|
+| Demo simulation | running, started 3 hours before the seed | Test Teacher (`teacher@`), Test Coordinator (`teacher-admin@`) | Lab Aurora (Test Student, `student@`, and five others), Lab Borealis (six students, two waiting addresses) |
+| Upcoming simulation | prepared | Test Teacher only | Lab Zenith (six students) |
+| Past simulation | finished, 14 days before the seed | Test Coordinator, Test Teacher | Lab Polaris (Test Student and the students of Lab Aurora), Lab Vega (the students of Lab Borealis) |
+
+Which account shows which state:
+
+- **Test Student (`student@`)** lands in Lab Aurora of the running
+  simulation: five patients, two control requests, a sample with a lab
+  number per request, the team's tolerances with one changed (HbA1c),
+  measurements by hand (some tests measured two or three times), results
+  released inside and outside the tolerance, results measured but not
+  released, tests only requested, and a test the lab does not offer.
+- **Test Teacher (`teacher@`)** sees the running simulation on the teacher
+  dashboard, its correction log (a patient's name and a requester corrected
+  in every lab), and its correct values and accuracy limits. The prepared
+  "Upcoming simulation" has its labs, students, correct values and limits;
+  its start waits only for the running one to finish, and Test Teacher is
+  its only teacher, so the last-teacher rule can be tried there. The
+  finished simulation has every requested test released.
+- **Test Coordinator (`teacher-admin@`)** teaches the running and the
+  finished simulation, and sees all three in the Admin portal.
+
+The seed writes nothing to FerroEHR. The patients carry made-up EHR ids,
+and each released patient result has a FerroEHR write state in eduLIMS
+only: `written`, with a made-up version id. No seeded write is `pending`:
+the app's retry schedule would send a pending one to the development
+FerroEHR, which holds none of those EHRs, and the write would fail.
+
+The times are those of a team at work: each request is entered after the
+simulation started, measured some minutes later and released after its
+measurement, with the tolerance in force at that moment. The triggers take
+the database clock for the time of entry, of a measurement and of a
+release (Q-SIM-2), and one seed transaction has one clock, so the seed
+writes every row with the triggers on and then, in the same transaction
+and as the owner of the tables, sets the three triggers that guard those
+times aside, moves the times to the planned ones and turns the triggers on
+again before the commit. Before it commits, it checks the work against the
+app's rules (`src/server/db/demo/check-work.ts`) and rolls back on a
+breach. The seed refuses to add the running simulation while another
+simulation runs (one runs at a time); finish that one, or reset. No lab
+has a join code. The seed prints counts only, and running it again changes
+nothing; a database seeded before a part of the demo set existed gets that
+part on its next seed, but a database that holds the dev-account
+simulations of an earlier seed keeps them as they were: reset it to get
+the three states.
 `pnpm db:reset` gives a fresh copy.
 
 The host CLI runs on the developer machine through the pnpm scripts, against

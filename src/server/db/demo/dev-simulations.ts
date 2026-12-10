@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Ruben Talstra
 // SPDX-License-Identifier: Apache-2.0
 
-// The demo simulations of the public dev accounts, planned without I/O: Test Teacher and Test
-// Coordinator teach them, and Test Student is in a lab of six, so a sign-in shows filled Teacher
-// and Student portals once their screens exist (#289, #290). The seed looks the users up by
-// e-mail address and passes their ids in. Relative imports: the seed loads this in plain Node.
+// The demo simulations of the public dev accounts, planned without I/O, one in each state (#383):
+// "Demo simulation" runs, with Test Student in Lab Aurora; "Upcoming simulation" is prepared and
+// ready to start, with Test Teacher as its only teacher; "Past simulation" is finished. The seed
+// looks the users up by e-mail address and passes their ids in. Relative imports: plain Node.
 import type { DemoPeople } from "./people.ts";
 import type { DemoRandom } from "./random.ts";
 import {
@@ -16,6 +16,17 @@ import {
 } from "./simulations.ts";
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
+
+/** The dev-account simulations by name: the running, the prepared and the finished one. */
+export const DEV_SIMULATION_NAMES = {
+  running: "Demo simulation",
+  prepared: "Upcoming simulation",
+  finished: "Past simulation",
+} as const;
+
+/** How long before the seed the running simulation started; its work fits well inside. */
+export const RUNNING_STARTED_HOURS_AGO = 3;
 
 /** The dev accounts the simulations go to, by their address in `DEV_USERS`. */
 export const DEV_SIMULATION_ACCOUNTS = {
@@ -36,7 +47,7 @@ export interface DevRoster<T> {
   aurora: readonly T[];
   /** Lab Borealis. */
   borealis: readonly T[];
-  /** The coordinator's lab. */
+  /** Lab Zenith of the prepared simulation. */
   zenith: readonly T[];
 }
 
@@ -70,9 +81,13 @@ export function devRoster(people: DemoPeople): DevRoster<string> {
 }
 
 /**
- * Plans the dev-account simulations for the reference time `now`: Test Teacher's simulation with
- * Test Coordinator as a second teacher, Lab Aurora (Test Student and five others) and Lab Borealis
- * (six students and two waiting addresses), and the coordinator's simulation with one lab.
+ * Plans the dev-account simulations for the reference time `now` (#383). Test Teacher created the
+ * running "Demo simulation", with Test Coordinator as a second teacher, Lab Aurora (Test Student
+ * and five others) and Lab Borealis (six students and two waiting addresses). Test Teacher alone
+ * teaches the prepared "Upcoming simulation" with Lab Zenith, so the last-teacher rule can be
+ * tried (#339). Test Coordinator created the finished "Past simulation", with Test Teacher too,
+ * whose labs hold the students of Aurora and Borealis: a finished simulation does not count
+ * against the one active simulation of a student (#379).
  */
 export function planDevAccountSimulations(
   random: DemoRandom,
@@ -80,22 +95,38 @@ export function planDevAccountSimulations(
   users: DevSimulationUsers,
 ): DemoSimulations {
   const { student, teacher, coordinator } = users.accounts;
-  const created = (daysAgo: number) => new Date(now.getTime() - daysAgo * DAY);
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const pastStart = ago(14 * DAY);
   const simulations = [
     demoSimulation(random, {
-      name: "Demo simulation",
-      createdAt: created(21),
+      name: DEV_SIMULATION_NAMES.running,
+      createdAt: ago(21 * DAY),
       teachers: [teacher, coordinator],
       labs: [
         { name: "Lab Aurora", members: [student, ...users.roster.aurora] },
         { name: "Lab Borealis", members: users.roster.borealis, waiting: DEV_WAITING_ADDRESSES },
       ],
+      run: { state: "running", startedAt: ago(RUNNING_STARTED_HOURS_AGO * HOUR), finishedAt: null },
     }),
     demoSimulation(random, {
-      name: "Coordinator's simulation",
-      createdAt: created(9),
-      teachers: [coordinator, teacher],
+      name: DEV_SIMULATION_NAMES.prepared,
+      createdAt: ago(2 * DAY),
+      teachers: [teacher],
       labs: [{ name: "Lab Zenith", members: users.roster.zenith }],
+    }),
+    demoSimulation(random, {
+      name: DEV_SIMULATION_NAMES.finished,
+      createdAt: ago(28 * DAY),
+      teachers: [coordinator, teacher],
+      labs: [
+        { name: "Lab Polaris", members: [student, ...users.roster.aurora] },
+        { name: "Lab Vega", members: users.roster.borealis },
+      ],
+      run: {
+        state: "finished",
+        startedAt: pastStart,
+        finishedAt: new Date(pastStart.getTime() + 3 * HOUR),
+      },
     }),
   ];
   return { simulations, activity: planSimulationActivity(simulations) };

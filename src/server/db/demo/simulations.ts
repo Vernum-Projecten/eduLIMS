@@ -6,6 +6,7 @@
 // wait for a student to sign in. Ids are fixed per seed, so a second seed finds what the first
 // wrote. Nothing here comes from a real simulation (Q-PRIV-4). Relative imports: plain Node.
 import type { Kysely } from "kysely";
+import type { SimulationState } from "../../../lib/simulations.ts";
 import type { AuditEvent } from "../../audit/events.ts";
 import { recordAudit } from "../../audit/record.ts";
 import type { DB } from "../schema.gen.ts";
@@ -25,8 +26,18 @@ export interface DemoLab {
   waiting: string[];
 }
 
+/** The state of a demo simulation and the times of its steps, as `simulations_state` holds them. */
+export interface DemoRun {
+  state: SimulationState;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+}
+
+/** A simulation that has not started. */
+export const PREPARED: DemoRun = { state: "prepared", startedAt: null, finishedAt: null };
+
 /** One demo simulation: its creator first among its teachers, then its labs. */
-export interface DemoSimulation {
+export interface DemoSimulation extends DemoRun {
   id: string;
   name: string;
   createdAt: Date;
@@ -57,9 +68,16 @@ export interface LabPlan {
 /** Returns a simulation with fresh ids for itself and its labs. */
 export function demoSimulation(
   random: DemoRandom,
-  plan: { name: string; createdAt: Date; teachers: readonly string[]; labs: readonly LabPlan[] },
+  plan: {
+    name: string;
+    createdAt: Date;
+    teachers: readonly string[];
+    labs: readonly LabPlan[];
+    run?: DemoRun;
+  },
 ): DemoSimulation {
   return {
+    ...(plan.run ?? PREPARED),
     id: demoUuid(random),
     name: plan.name,
     createdAt: plan.createdAt,
@@ -202,6 +220,9 @@ export async function insertSimulations(trx: Kysely<DB>, plan: DemoSimulations):
         name: simulation.name,
         created_by: simulation.teachers[0] ?? null,
         created_at: at,
+        state: simulation.state,
+        started_at: simulation.startedAt,
+        finished_at: simulation.finishedAt,
       })
       .execute();
     await trx

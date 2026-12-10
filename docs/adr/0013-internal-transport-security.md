@@ -52,7 +52,7 @@ Option 2.
 - **FerroEHR's database connection:** `ferroehr` and `ferroehr-definitions`
   get the same CA and a database URL with
   `sslmode=verify-full&sslrootcert=/etc/ferroehr/postgres-ca.crt` (#244).
-  FerroEHR takes the DSN as given (FerroEHR book v5.7.0,
+  FerroEHR takes the DSN as given (FerroEHR book v6.0.0-rc7,
   `installation/config-server.md`, `[database]` `url`); the book names this
   form for a verified database hop (`installation/kubernetes.md`;
   `operations.md`, "TLS and database security").
@@ -75,13 +75,10 @@ Option 2.
   TLS on these two links would add little. The same holds for Keycloak's own
   connection to PostgreSQL, which its configuration governs.
 - **The MLLP port:** the Afinion 2 reaches FerroBRIDGE from the lab
-  network, outside the host. FerroBRIDGE 0.0.24, the pinned image, serves
-  its HL7 v2 face as MLLP over TLS only and requires a client certificate
-  that chains to `[hl7v2.tls] client_ca_file`; each `[[hl7v2.senders]]`
-  entry names the `certificate_subject` its certificate carries, and the
-  bridge refuses to start without the `[hl7v2.tls]` files, without a
-  sender, or with a sender that names no `certificate_subject` (FerroBRIDGE
-  book, "The HL7 v2 face"; CHANGELOG 0.0.23). The Afinion 2 cannot do TLS:
+  network, outside the host. When this record was written, FerroBRIDGE
+  0.0.24 served its HL7 v2 face as MLLP over TLS only, with a client
+  certificate per sender (FerroBRIDGE book, "The HL7 v2 face"; CHANGELOG
+  0.0.23). The Afinion 2 cannot do TLS:
   the network and connectivity settings of the Afinion 2 User Manual,
   1117346 Rev. A, 2023/02, chapter "Configuration", Tables 1 and 2, have no
   TLS, encryption or certificate setting, and the chapter "Connectivity"
@@ -89,11 +86,14 @@ Option 2.
   system over a secure network". The Afinion 2 HL7 Connectivity Protocol
   v4.0, §1.4, describes a plain socket transfer framed as
   `<VT>message<FS><CR>` and names no TLS. Both documents are vendored under
-  `docs/vendor/afinion/`. The Afinion 2 route therefore waits on the FerroBRIDGE release
-  that adds plain MLLP for devices, bound to their network addresses
-  (FerroHEALTH/FerroBRIDGE#1918; decided on #131); until then the face
-  stays off. Once it ships, the Afinion 2 sends on that plain lane, bound to
-  the analyser's fixed address, together with the bind address
+  `docs/vendor/afinion/`. The Afinion 2 route therefore takes the plain
+  MLLP lane for devices, bound to their network addresses
+  (FerroHEALTH/FerroBRIDGE#1918; decided on #131), which FerroBRIDGE has
+  since 0.0.25 (`[hl7v2.plain]`, beside the TLS face `[hl7v2.tls]`); the
+  pinned 0.0.35 reads which device may send from the CDR (#210, #233). The
+  face stays off until the route's mapping is configured (#160). The
+  Afinion 2 sends on that plain lane, bound to the analyser's fixed
+  address, together with the bind address
   (`FERROBRIDGE_MLLP_BIND_HOST` on the lab-facing address) and a host
   firewall that admits only the analysers' fixed addresses
   (`docs/deployment.md`, "The MLLP port"). A TLS-terminating sidecar per
@@ -114,5 +114,5 @@ Option 2.
 - FerroHEALTH/FerroBRIDGE#1918, plain MLLP from devices that cannot do TLS:
   <https://github.com/FerroHEALTH/FerroBRIDGE/issues/1918>
 - node-postgres SSL: <https://node-postgres.com/features/ssl>
-- PostgreSQL 18, "Secure TCP/IP Connections with SSL":
-  <https://www.postgresql.org/docs/18/ssl-tcp.html>
+- PostgreSQL 19, "Secure TCP/IP Connections with SSL":
+  <https://www.postgresql.org/docs/19/ssl-tcp.html>

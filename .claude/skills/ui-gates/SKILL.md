@@ -22,7 +22,7 @@ pnpm build            # 4. the production SSR build (catches server-only leaks)
 pnpm test:e2e         # 5. Playwright: every route's axe scan, keyboard journeys
 ```
 
-Stage 5 needs the Compose test stack (the app, PostgreSQL 18, and a FerroEHR
+Stage 5 needs the Compose test stack (the app, PostgreSQL 19, and a FerroEHR
 or its stub) and the Playwright browsers. If it cannot run here, report
 `SKIPPED(<reason>)` and say that CI's e2e job runs it and gates the merge; a
 skip is never a pass.

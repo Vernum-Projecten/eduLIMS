@@ -15,45 +15,54 @@
 # (#226). The check fills its <placeholders> with throwaway values, runs the
 # image's `config check` on it with the environment of compose.yaml, and reads
 # the effective configuration the image prints back. The image accepts
-# authentication off and a missing system client, so the check refuses both
-# itself: [auth] on, a `machines` issuer, the eduLIMS system client
-# `edulims-ferroehr` of that issuer writing eduLIMS-lab.v1 only, the ADMIN API
-# off, and no usage report. Two altered copies of the example (authentication
-# off, the system client removed) must be refused. FerroBRIDGE has no
+# authentication off and a wider grant ceiling, so the check refuses both
+# itself: [auth] on, at least one [auth.issuer.<name>], the grant ceiling
+# `[authz.grants] allowed` exactly ["commit_composition"], the ADMIN API off,
+# and no usage report. Two altered copies of the example (authentication off,
+# the ceiling widened to an import) must be refused. FerroBRIDGE has no
 # reference file yet, so its check leaves the file out.
+#
+# FerroEHR 6.0 keeps eduLIMS's right to commit in the CDR, not in the
+# configuration (FerroEHR book v6.0.0-rc7, operational-policy.md, #432). The
+# one-shot `ferroehr-policy` writes it from docker/ferroehr/policy/; the check
+# holds that ROLE to one `commit_composition` capability with the origin
+# `device`, the analyser identifier issuer, the template eduLIMS-lab.v1 and
+# nothing else, and its facility as placeholders the deployment fills.
 #
 # compose.dev.yaml's FerroEHR has no file and runs with authentication on as
 # in production (#225). The check reads the effective configuration the image
 # prints for its environment and holds it to the same rules (#239); three
-# altered copies of that environment (authentication off, the system client
-# removed, the issuer of kind `persons`) must be refused.
+# altered copies of that environment (authentication off, the ceiling
+# widened, the issuer of kind `federation`) must be refused.
 #
 # FerroEHR and `ferroehr-definitions` in compose.yaml reach PostgreSQL over
 # verified TLS with the CA eduLIMS trusts (ADR 0013, #244): every database URL
 # they get says `sslmode=verify-full` and names in `sslrootcert` a file
 # mounted from the same source as the CA of eduLIMS's DATABASE_URL. FerroEHR
-# takes the DSN as given (FerroEHR book v5.7.0, installation/config-server.md,
+# takes the DSN as given (FerroEHR book v6.0.0-rc7, installation/config-server.md,
 # [database] `url`; installation/kubernetes.md and operations.md, "TLS and
 # database security", for the `sslmode=verify-full&sslrootcert=` form).
 # `config check` masks the query string, so the rule reads the Compose
 # environment. The development PostgreSQL runs without TLS, so the rule holds
 # compose.yaml only.
 #
-# FerroEHR refuses to start while a template a system client writes is not
-# stored (#146). In both Compose files the one-shot `ferroehr-definitions`
+# eduLIMS commits only once its template is stored (#146). In both Compose
+# files the one-shot `ferroehr-definitions`
 # must load every template in docker/ferroehr/definitions/ with the ferroehr
 # image and environment before ferroehr starts. The pinned image then loads
 # them with `ferroehr definitions load` on a throwaway PostgreSQL (tmpfs, an
 # internal network of its own): stored on the first load, left alone on the
 # second, and a changed copy under the same id refused.
 #
-# The HL7 v2 face of FerroBRIDGE 0.0.24 serves MLLP over TLS only (#211,
-# FerroBRIDGE book, "The HL7 v2 face"). Two checks hold that:
+# The TLS face of FerroBRIDGE 0.0.35 serves MLLP over TLS (#211, FerroBRIDGE
+# book, "The HL7 v2 face"); the plain lane for devices waits on its mapping
+# (#160). Two checks hold the TLS face:
 #   * no Compose file turns the face on (FERROBRIDGE__HL7V2__ENABLED) without
 #     the three [hl7v2.tls] files beside it;
-#   * the pinned image refuses the face without [hl7v2.tls] and with a sender
-#     that names no certificate_subject, and accepts it with both, using
-#     throwaway certificates made with openssl.
+#   * the pinned image refuses the face without [hl7v2.tls] and accepts it
+#     with the three files, using throwaway certificates made with openssl.
+#     Which device may send is no longer configuration in 0.0.35: FerroBRIDGE
+#     reads it from the CDR (#210, #233).
 #
 #   bash scripts/checks/ferro-compose.sh              # the checks
 #   bash scripts/checks/ferro-compose.sh --self-test  # the rules alone, without images; needs jq only
@@ -88,20 +97,20 @@ hl7v2_tls_gaps() {
     | select(($env[.] // "" | tostring) == "")' "${HL7V2_TLS_KEYS[@]}" <<<"$1"
 }
 
-# The reference FerroEHR configuration and eduLIMS's system client in it.
+# The reference FerroEHR configuration, and eduLIMS's grant in the CDR.
 FERROEHR_EXAMPLE=config/ferroehr.toml.example
-FERROEHR_CLIENT=edulims-ferroehr
 FERROEHR_TEMPLATE=eduLIMS-lab.v1
+FERROEHR_ROLE=docker/ferroehr/policy/role.json.template
+FERROEHR_ANALYSER_ISSUER=https://edulims.eu/id/analyser
 # The operational templates FerroEHR loads before it serves, in load order.
 FERROEHR_DEFINITIONS=docker/ferroehr/definitions
 FERROEHR_DEFINITION_FILES=("$FERROEHR_TEMPLATE.opt")
 # The operator's <placeholders> in the example, each with a throwaway value.
 FERROEHR_FILL=(
   '<issuer>=https://idp.example.test/realms/edulims'
+  '<token-type>=JWT'
   '<provider-issuer>=urn:example:provider'
   '<provider-id>=example-provider'
-  '<facility-issuer>=urn:example:facility'
-  '<facility-id>=example-lab'
   '<system-id>=cdr.edulims.example.test'
 )
 
@@ -109,30 +118,51 @@ FERROEHR_FILL=(
 # the reference configuration that a FerroEHR configuration breaks, one per
 # line. Prints nothing when it holds every rule.
 ferroehr_posture_gaps() {
-  jq -r --arg client "$FERROEHR_CLIENT" --arg template "$FERROEHR_TEMPLATE" '
-    ([.auth.issuer[]? | select(.kind == "machines") | .issuer]) as $machines
-    | [.authz.system_client[]? | select(.client_id == $client)] as $clients
-    | (if .auth.enabled == true then empty else "authentication is off ([auth] enabled)" end),
-      (if ($machines | length) > 0 then empty else "no [[auth.issuer]] of kind machines" end),
-      (if ($clients | length) > 0 then empty else "no [[authz.system_client]] for \($client)" end),
-      ($clients[] | select(.issuer as $i | $machines | index($i) | not)
-        | "\($client) belongs to no machines issuer"),
-      ($clients[] | select(.writes != [$template])
-        | "\($client) writes \(.writes | tojson), not [\"\($template)\"]"),
+  jq -r '
+    (if .auth.enabled == true then empty else "authentication is off ([auth] enabled)" end),
+      (if (.auth.issuer // {} | length) > 0 then empty else "no [auth.issuer.<name>]" end),
+      (if .authz.grants.allowed == ["commit_composition"] then empty
+        else "the grant ceiling admits \(.authz.grants.allowed | tojson), not [\"commit_composition\"]" end),
       (if .api.admin == false then empty else "the ADMIN API is on ([api] admin)" end),
       (if .usage_report.enabled == false then empty else "the usage report is on ([usage_report] enabled)" end)
   ' <<<"$1"
 }
 
+# role_gaps <ROLE JSON>: prints each way eduLIMS's grant reaches beyond one
+# commit of eduLIMS-lab.v1 by a device at the deployment's facility, one per
+# line (operational-policy.md, "What a system client may do"). Prints nothing
+# when it holds.
+role_gaps() {
+  jq -r --arg template "$FERROEHR_TEMPLATE" --arg analyser "$FERROEHR_ANALYSER_ISSUER" '
+    def coded: .name.defining_code.code_string // .value.defining_code.code_string;
+    def named($c): [.[] | select(.name.defining_code.code_string == $c)];
+    [.capabilities[]?] as $caps
+    | (if ($caps | length) == 1 then empty else "the ROLE holds \($caps | length) capabilities, not 1" end),
+      ($caps[] | .credentials.items as $items
+        | ([$items[] | select(.value.defining_code.terminology_id.value == "openehr_access"
+             and (.name.defining_code.code_string // "") == "") | .value.defining_code.code_string]) as $ops
+        | (if $ops == ["commit_composition"] then empty else "the capability grants \($ops | tojson), not [\"commit_composition\"]" end),
+          (if ($items | named("origin") | map(.value.defining_code.code_string)) == ["device"] then empty
+            else "the origin is not device alone" end),
+          (if ($items | named("device_identifier_issuer") | map(.value.value)) == [$analyser] then empty
+            else "the device identifier issuer is not \($analyser) alone" end),
+          (if ($items | named("template") | map(.value.value)) == [$template] then empty
+            else "the templates are \($items | named("template") | map(.value.value) | tojson), not [\"\($template)\"]" end),
+          (if ($items | named("facility") | length) == 1 then empty else "the grant names no single facility" end),
+          ($items | named("subject_namespace", "creating_system")[]? | "the grant names \(coded)"))
+  ' <<<"$1"
+}
+
 # ferroehr_dev_copy <copy> <compose JSON>: the Compose file with the ferroehr
-# service's environment altered: `auth-off`, `no-client` (every system client
-# key removed) or `persons-issuer` (every issuer of kind persons).
+# service's environment altered: `auth-off`, `wide-ceiling` (the grant ceiling
+# admits an import as well) or `federation-issuer` (every issuer of kind
+# federation, which may not hold the admin role).
 ferroehr_dev_copy() {
   local filter
   case $1 in
     auth-off) filter='.FERROEHR__AUTH__ENABLED = "false"' ;;
-    no-client) filter='with_entries(select(.key | startswith("FERROEHR__AUTHZ__SYSTEM_CLIENT__") | not))' ;;
-    persons-issuer) filter='with_entries(if .key | test("^FERROEHR__AUTH__ISSUER__[0-9]+__KIND$") then .value = "persons" else . end)' ;;
+    wide-ceiling) filter='.FERROEHR__AUTHZ__GRANTS__ALLOWED = "commit_composition,import_ehr"' ;;
+    federation-issuer) filter='with_entries(if .key | test("^FERROEHR__AUTH__ISSUER__[A-Z0-9_]+__ISSUER$") then ., {key: (.key | sub("__ISSUER$"; "__KIND")), value: "federation"} else . end)' ;;
     *) return 2 ;;
   esac
   jq -c ".services.ferroehr.environment |= ($filter)" <<<"$2"
@@ -181,7 +211,8 @@ FERRO_COMPOSE_NAMES=(
   FERROBRIDGE_LOG_FILTER FERROBRIDGE_MLLP_BIND_HOST FERROBRIDGE_MLLP_PORT
 )
 EDULIMS_FERRO_NAMES=(FERROEHR_TOKEN_URL FERROEHR_CLIENT_ID FERROEHR_CLIENT_SECRET FERROEHR_SCOPE
-  FERROEHR_FACILITY_ISSUER FERROEHR_FACILITY_ID FERROEHR_TERRITORY)
+  FERROEHR_FACILITY_ISSUER FERROEHR_FACILITY_ID FERROEHR_TERRITORY
+  FERROEHR_ISSUER FERROEHR_ADMIN_CLIENT_ID FERROEHR_ADMIN_CLIENT_SECRET)
 
 # ferro_service_variables: reads variable names, one per line, and prints
 # those that change what the Ferro services see: their own keys (FERROEHR__…,
@@ -304,18 +335,18 @@ self_test_environment() {
 
   local dev
   dev='{"services":{"ferroehr":{"environment":{"FERROEHR__AUTH__ENABLED":"true",
-    "FERROEHR__AUTH__ISSUER__0__KIND":"machines","FERROEHR__AUTH__ISSUER__0__ISSUER":"http://localhost:8180/realms/edulims",
-    "FERROEHR__AUTHZ__SYSTEM_CLIENT__0__CLIENT_ID":"edulims-ferroehr","FERROEHR__AUTHZ__SYSTEM_CLIENT__0__WRITES":"eduLIMS-lab.v1"}}}}'
+    "FERROEHR__AUTH__ISSUER__EDULIMS__ISSUER":"http://localhost:8180/realms/edulims",
+    "FERROEHR__AUTHZ__GRANTS__ALLOWED":"commit_composition"}}}}'
   [[ $(ferroehr_dev_copy auth-off "$dev" | jq -r '.services.ferroehr.environment.FERROEHR__AUTH__ENABLED') == false ]] || {
     echo "self-test: the dev copy with authentication off does not turn it off" >&2
     return 1
   }
-  [[ $(ferroehr_dev_copy no-client "$dev" | jq -r '.services.ferroehr.environment | keys | map(select(startswith("FERROEHR__AUTHZ__"))) | length') == 0 ]] || {
-    echo "self-test: the dev copy without the system client keeps a system client key" >&2
+  [[ $(ferroehr_dev_copy wide-ceiling "$dev" | jq -r '.services.ferroehr.environment.FERROEHR__AUTHZ__GRANTS__ALLOWED') == commit_composition,import_ehr ]] || {
+    echo "self-test: the dev copy with a wide ceiling does not widen it" >&2
     return 1
   }
-  [[ $(ferroehr_dev_copy persons-issuer "$dev" | jq -r '.services.ferroehr.environment.FERROEHR__AUTH__ISSUER__0__KIND') == persons ]] || {
-    echo "self-test: the dev copy with a persons issuer keeps the machines kind" >&2
+  [[ $(ferroehr_dev_copy federation-issuer "$dev" | jq -r '.services.ferroehr.environment.FERROEHR__AUTH__ISSUER__EDULIMS__KIND') == federation ]] || {
+    echo "self-test: the dev copy with a federation issuer does not set the kind" >&2
     return 1
   }
 }
@@ -323,28 +354,31 @@ self_test_environment() {
 self_test() {
   self_test_tls
   self_test_environment
-  local gaps good
-  good='{"auth":{"enabled":true,"issuer":[{"issuer":"https://idp.example.test","kind":"machines"}]},
-    "authz":{"system_client":[{"issuer":"https://idp.example.test","client_id":"edulims-ferroehr",
-      "writes":["eduLIMS-lab.v1"]}]},"api":{"admin":false},"usage_report":{"enabled":false}}'
+  local gaps good role
+  good='{"auth":{"enabled":true,"issuer":{"edulims":{"issuer":"https://idp.example.test"}}},
+    "authz":{"grants":{"allowed":["commit_composition"]}},"api":{"admin":false},"usage_report":{"enabled":false}}'
   gaps=$(ferroehr_posture_gaps "$good")
   [[ -z $gaps ]] || { echo "self-test: the reference posture was refused: $gaps" >&2; return 1; }
   gaps=$(ferroehr_posture_gaps "$(jq '.auth.enabled = false' <<<"$good")")
   [[ $gaps == *"authentication is off"* ]] || { echo "self-test: authentication off was not refused" >&2; return 1; }
-  gaps=$(ferroehr_posture_gaps "$(jq 'del(.authz.system_client)' <<<"$good")")
-  [[ $gaps == *"no [[authz.system_client]] for edulims-ferroehr"* ]] || {
-    echo "self-test: a configuration without the eduLIMS system client was not refused" >&2
-    return 1
-  }
-  gaps=$(ferroehr_posture_gaps "$(jq '.auth.issuer[0].kind = "persons"' <<<"$good")")
-  [[ $gaps == *"belongs to no machines issuer"* ]] || {
-    echo "self-test: a system client of a persons issuer was not refused" >&2
-    return 1
-  }
-  gaps=$(ferroehr_posture_gaps "$(jq '.authz.system_client[0].writes += ["other.v1"]' <<<"$good")")
-  [[ $gaps == *"writes"* ]] || { echo "self-test: a system client writing another template was not refused" >&2; return 1; }
+  gaps=$(ferroehr_posture_gaps "$(jq '.auth.issuer = {}' <<<"$good")")
+  [[ $gaps == *"no [auth.issuer.<name>]"* ]] || { echo "self-test: a configuration without an issuer was not refused" >&2; return 1; }
+  gaps=$(ferroehr_posture_gaps "$(jq '.authz.grants.allowed += ["import_ehr"]' <<<"$good")")
+  [[ $gaps == *"grant ceiling"* ]] || { echo "self-test: a wider grant ceiling was not refused" >&2; return 1; }
   gaps=$(ferroehr_posture_gaps "$(jq '.api.admin = true | .usage_report.enabled = true' <<<"$good")")
   [[ $(wc -l <<<"$gaps") -eq 2 ]] || { echo "self-test: the ADMIN API or the usage report on was not refused" >&2; return 1; }
+
+  role=$(cat "$FERROEHR_ROLE")
+  gaps=$(role_gaps "$role")
+  [[ -z $gaps ]] || { echo "self-test: $FERROEHR_ROLE breaks a rule: $gaps" >&2; return 1; }
+  gaps=$(role_gaps "$(jq '(.capabilities[0].credentials.items[] | select(.name.defining_code.code_string == "template") | .value.value) = "other.v1"' <<<"$role")")
+  [[ $gaps == *"templates"* ]] || { echo "self-test: a grant of another template was not refused" >&2; return 1; }
+  gaps=$(role_gaps "$(jq '.capabilities[0].credentials.items[0].value.defining_code.code_string = "import_ehr"' <<<"$role")")
+  [[ $gaps == *"import_ehr"* ]] || { echo "self-test: a grant of an import was not refused" >&2; return 1; }
+  gaps=$(role_gaps "$(jq '(.capabilities[0].credentials.items[] | select(.name.defining_code.code_string == "origin") | .value.defining_code.code_string) = "relay"' <<<"$role")")
+  [[ $gaps == *"origin"* ]] || { echo "self-test: a relay grant was not refused" >&2; return 1; }
+  gaps=$(role_gaps "$(jq '.capabilities += [.capabilities[0]]' <<<"$role")")
+  [[ $gaps == *"capabilities"* ]] || { echo "self-test: a second capability was not refused" >&2; return 1; }
 
   gaps=$(hl7v2_tls_gaps '{}')
   [[ -z $gaps ]] || { echo "self-test: an environment without the face was refused" >&2; return 1; }
@@ -434,8 +468,14 @@ image_check() {
      | select(.key | test("_CONFIG$") | not)
      | select(.value != null) | "\(.key)=\(.value)"' <<<"$json")
   CHECK_STATUS=0
+  # stdout (the effective configuration) and stderr (the verdict) apart, so
+  # the verdict never lands inside a configuration line.
+  local err
+  err=$(mktemp)
   CHECK_OUTPUT=$("$RUNTIME" run --rm --network none --read-only --tmpfs /tmp \
-    ${env_args[@]+"${env_args[@]}"} "$@" "$image" config check 2>&1) || CHECK_STATUS=$?
+    ${env_args[@]+"${env_args[@]}"} "$@" "$image" config check 2>"$err") || CHECK_STATUS=$?
+  CHECK_OUTPUT+=$'\n'$(cat "$err")
+  rm -f "$err"
 }
 
 # show_refusal: the last lines of a refusal, without the key listing.
@@ -476,7 +516,7 @@ hl7v2_tls_rule() {
 }
 
 # hl7v2_probe <json>: the pinned FerroBRIDGE refuses the HL7 v2 face without
-# [hl7v2.tls] and without a certificate_subject, and accepts it with both.
+# [hl7v2.tls] and accepts it with the three files.
 # The face needs the FHIR facade; [auth] is off here only so the offline
 # check reaches the [hl7v2] keys, never as a setting to copy.
 hl7v2_probe() {
@@ -502,6 +542,13 @@ hl7v2_probe() {
     -e FERROBRIDGE__FACADE__COMPOSITION_TERRITORY=NL
     -e FERROBRIDGE__AUTH__ENABLED=false
     -e FERROBRIDGE__HL7V2__ENABLED=true
+    -e FERROBRIDGE__FACADE__CUSTODIAN__NAME=Example
+    -e FERROBRIDGE__FACADE__CUSTODIAN__IDENTIFIER_SYSTEM=urn:example:org
+    -e FERROBRIDGE__FACADE__CUSTODIAN__IDENTIFIER_VALUE=example-lab
+    -e FERROBRIDGE__IDENTITY_SOURCE__ENDPOINT__URL=https://pix.example.test/fhir
+    -e FERROBRIDGE__IDENTITY_SOURCE__PSEUDONYM_DOMAIN=urn:example:pseudonym
+    -e 'FERROBRIDGE__IDENTITY_SOURCE__SOURCE_DOMAINS=["urn:example:lab"]'
+    -e 'FERROBRIDGE__STATE__URL=postgres://ferrobridge:x@state.example.test:5432/ferrobridge?sslmode=verify-full'
   )
   local -a files=(
     -v "$tls:/run/mllp:ro"
@@ -509,10 +556,7 @@ hl7v2_probe() {
     -e FERROBRIDGE__HL7V2__TLS__KEY_FILE=/run/mllp/key.pem
     -e FERROBRIDGE__HL7V2__TLS__CLIENT_CA_FILE=/run/mllp/clients.pem
   )
-  local sender='FERROBRIDGE__HL7V2__SENDERS=[{ namespace_id = "AFINION1", certificate_subject = "afinion-1.lab.example.test" }]'
-  local nameless='FERROBRIDGE__HL7V2__SENDERS=[{ namespace_id = "AFINION1" }]'
-
-  image_check "$json" ferrobridge "${face[@]}" -e "$sender" || {
+  image_check "$json" ferrobridge "${face[@]}" || {
     fail "hl7v2: no ferrobridge service"
     return
   }
@@ -523,19 +567,11 @@ hl7v2_probe() {
     show_refusal
   fi
 
-  image_check "$json" ferrobridge "${face[@]}" "${files[@]}" -e "$nameless"
-  if ((CHECK_STATUS != 0)) && grep -q 'certificate_subject' <<<"$CHECK_OUTPUT"; then
-    pass "hl7v2: ferrobridge refuses a sender that names no certificate_subject"
-  else
-    fail "hl7v2: ferrobridge does not refuse a sender without certificate_subject (exit $CHECK_STATUS)"
-    show_refusal
-  fi
-
-  image_check "$json" ferrobridge "${face[@]}" "${files[@]}" -e "$sender"
+  image_check "$json" ferrobridge "${face[@]}" "${files[@]}"
   if ((CHECK_STATUS == 0)); then
-    pass "hl7v2: ferrobridge accepts the HL7 v2 face with [hl7v2.tls] and a certificate_subject"
+    pass "hl7v2: ferrobridge accepts the HL7 v2 face with [hl7v2.tls]"
   else
-    fail "hl7v2: ferrobridge refuses the HL7 v2 face with [hl7v2.tls] and a certificate_subject"
+    fail "hl7v2: ferrobridge refuses the HL7 v2 face with [hl7v2.tls]"
     show_refusal
   fi
 }
@@ -585,11 +621,11 @@ ferroehr_reference() {
     fail "$FERROEHR_EXAMPLE: a placeholder has no throwaway value: $(grep -vE '^[[:space:]]*#' "$dir/filled.toml" | grep -oE '<[a-z-]+>' | sort -u | paste -sd ' ' -)"
     return
   fi
-  # The copies: [auth] enabled turned off, and the system client table removed.
+  # The copies: [auth] enabled turned off, and the grant ceiling widened.
   awk '/^\[/ { section = $0 } section == "[auth]" && /^enabled = true$/ { $0 = "enabled = false" } { print }' \
     "$dir/filled.toml" >"$dir/auth-off.toml"
-  awk '/^\[\[authz\.system_client\]\]$/ { skip = 1; next } /^\[/ { skip = 0 } !skip' \
-    "$dir/filled.toml" >"$dir/no-client.toml"
+  sed 's|^allowed = \["commit_composition"\]$|allowed = ["commit_composition", "import_ehr"]|' \
+    "$dir/filled.toml" >"$dir/wide-ceiling.toml"
   # The image runs as uid 65532.
   chmod 0755 "$dir"
   chmod 0644 "$dir"/*.toml
@@ -608,10 +644,10 @@ ferroehr_reference() {
   fi
 
   local copy label
-  for copy in auth-off no-client; do
+  for copy in auth-off wide-ceiling; do
     case $copy in
       auth-off) label="authentication off" ;;
-      no-client) label="no $FERROEHR_CLIENT system client" ;;
+      wide-ceiling) label="the grant ceiling widened" ;;
     esac
     ferroehr_reference_run "$json" "$dir/$copy.toml"
     if ((CHECK_STATUS != 0)); then
@@ -796,7 +832,7 @@ ferroehr_dev() {
   else
     pass "compose.dev.yaml: ferroehr accepts the environment of ferroehr, and it holds every rule"
   fi
-  for copy in auth-off no-client persons-issuer; do
+  for copy in auth-off wide-ceiling federation-issuer; do
     ferroehr_dev_run "$(ferroehr_dev_copy "$copy" "$json")"
     if ((CHECK_STATUS != 0)); then
       pass "compose.dev.yaml: a copy with $copy is refused by ferroehr (exit $CHECK_STATUS)"
@@ -809,6 +845,12 @@ ferroehr_dev() {
 }
 
 ferro_names_rule compose.yaml compose.dev.yaml
+
+if gaps=$(role_gaps "$(cat "$FERROEHR_ROLE")") && [[ -z $gaps ]]; then
+  pass "$FERROEHR_ROLE: eduLIMS's grant commits $FERROEHR_TEMPLATE by a device at one facility, and nothing else"
+else
+  fail "$FERROEHR_ROLE: the grant breaks a rule: $(paste -sd ';' - <<<"$gaps")"
+fi
 
 if production=$(compose_json -f compose.yaml); then
   pass "compose.yaml is valid with the example values"

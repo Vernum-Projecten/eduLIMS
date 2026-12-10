@@ -31,7 +31,7 @@ describe("the seed summary (#192)", () => {
     });
     expect(lines(text).slice(0, 8)).toEqual([
       "created demo data",
-      "created dev-account simulations (Demo simulation, Coordinator's simulation)",
+      "created dev-account simulations (Demo simulation running, Upcoming simulation prepared, Past simulation finished; their results reached no FerroEHR)",
       "  users by role:       student 61, teacher 9, admin 3",
       "  accounts:            credential 20, keycloak 4",
       "  sessions:            12 active, 3 expired",
@@ -49,7 +49,7 @@ describe("the seed summary (#192)", () => {
     });
     expect(lines(text).slice(0, 2)).toEqual([
       "exists  demo data",
-      "exists  dev-account simulations (Demo simulation, Coordinator's simulation)",
+      "exists  dev-account simulations (Demo simulation running, Upcoming simulation prepared, Past simulation finished; their results reached no FerroEHR)",
     ]);
   });
 
@@ -61,7 +61,7 @@ describe("the seed summary (#192)", () => {
     });
     expect(lines(text).slice(0, 2)).toEqual([
       "exists  demo data",
-      "created dev-account simulations (Demo simulation, Coordinator's simulation)",
+      "created dev-account simulations (Demo simulation running, Upcoming simulation prepared, Past simulation finished; their results reached no FerroEHR)",
     ]);
   });
 
