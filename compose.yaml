@@ -54,7 +54,8 @@
 # Keycloak join it for their published ports.
 #
 # Every service drops all capabilities and adds back only what it needs,
-# refuses privilege escalation, and restarts unless stopped.
+# refuses privilege escalation, and restarts unless stopped. eduLIMS runs
+# under a memory limit (docs/deployment.md, "Memory limits").
 
 name: edulims
 
@@ -374,6 +375,13 @@ services:
       FERROEHR_FACILITY_ID: ${FERROEHR_FACILITY_ID:?set FERROEHR_FACILITY_ID in .env}
       FERROEHR_TERRITORY: ${FERROEHR_TERRITORY:?set FERROEHR_TERRITORY in .env}
       FERROBRIDGE_BASE_URL: http://ferrobridge:8080
+      # Node's heap stops well inside the container's limit, which leaves room
+      # for the upload buffers, the code and the health probe's own node.
+      # Both defaults come from a measurement (docs/deployment.md, "Memory
+      # limits", #299).
+      NODE_OPTIONS: --max-old-space-size=${EDULIMS_HEAP_MB:-512}
+    # Past this the kernel kills the container, and `restart` starts it again.
+    mem_limit: ${EDULIMS_MEM_LIMIT:-1g}
     volumes:
       - ./config/postgres-tls/ca.crt:/etc/edulims/postgres-ca.crt:ro
     cap_drop: [ALL]
