@@ -16,47 +16,58 @@ import {
   turnaroundMs,
 } from "./dashboard.ts";
 
-describe("accuracyStatus with absolute limits (G-03, D13)", () => {
-  const limits: AccuracyLimits = { kind: "absolute", yellow: "0.2", red: "0.5" };
-  const cases: [string, string, AccuracyStatus][] = [
-    ["equal to the correct value", "5", "green"],
-    ["just inside the yellow limit", "5.199999", "green"],
-    ["exactly on the yellow limit, above", "5.2", "green"],
-    ["exactly on the yellow limit, below", "4.8", "green"],
-    ["just outside the yellow limit", "5.200001", "yellow"],
-    ["just inside the red limit", "5.499999", "yellow"],
-    ["exactly on the red limit, above", "5.5", "yellow"],
-    ["exactly on the red limit, below", "4.5", "yellow"],
-    ["just outside the red limit, above", "5.500001", "red"],
-    ["just outside the red limit, below", "4.499999", "red"],
-  ];
-  it.each(cases)("is %s: %s gives %s", (_, value, status) => {
-    expect(accuracyStatus(value, "5", limits)).toBe(status);
-  });
+const ABSOLUTE: AccuracyLimits = { kind: "absolute", yellow: "0.2", red: "0.5" };
+// 2% and 5% of 50 are 1 and 2.5.
+const PERCENT: AccuracyLimits = { kind: "percent", yellow: "2", red: "5" };
 
-  it("reads a comma and trailing zeros as the same decimal", () => {
-    expect(accuracyStatus("5,20", "5.000", limits)).toBe("green");
+describe.each<[string, AccuracyLimits, string, [string, string, AccuracyStatus][]]>([
+  [
+    "absolute",
+    ABSOLUTE,
+    "5",
+    [
+      ["equal to the correct value", "5", "green"],
+      ["just inside the yellow limit", "5.199999", "green"],
+      ["exactly on the yellow limit, above", "5.2", "green"],
+      ["exactly on the yellow limit, below", "4.8", "green"],
+      ["just outside the yellow limit", "5.200001", "yellow"],
+      ["just inside the red limit", "5.499999", "yellow"],
+      ["exactly on the red limit, above", "5.5", "yellow"],
+      ["exactly on the red limit, below", "4.5", "yellow"],
+      ["just outside the red limit, above", "5.500001", "red"],
+      ["just outside the red limit, below", "4.499999", "red"],
+    ],
+  ],
+  [
+    "percentage",
+    PERCENT,
+    "50",
+    [
+      ["just inside the yellow limit", "50.999999", "green"],
+      ["exactly on the yellow limit, above", "51", "green"],
+      ["exactly on the yellow limit, below", "49", "green"],
+      ["just outside the yellow limit", "51.000001", "yellow"],
+      ["just inside the red limit", "52.499999", "yellow"],
+      ["exactly on the red limit, above", "52.5", "yellow"],
+      ["exactly on the red limit, below", "47.5", "yellow"],
+      ["just outside the red limit", "52.500001", "red"],
+      ["just outside the red limit, below", "47.499999", "red"],
+    ],
+  ],
+])("accuracyStatus with %s limits (G-03, D13)", (_form, limits, correct, cases) => {
+  it.each(cases)("is %s: %s gives %s", (_, value, status) => {
+    expect(accuracyStatus(value, correct, limits)).toBe(status);
   });
 });
 
-describe("accuracyStatus with percentage limits (G-03, D13)", () => {
-  // 2% and 5% of 50 are 1 and 2.5.
-  const limits: AccuracyLimits = { kind: "percent", yellow: "2", red: "5" };
-  const cases: [string, string, AccuracyStatus][] = [
-    ["just inside the yellow limit", "50.999999", "green"],
-    ["exactly on the yellow limit, above", "51", "green"],
-    ["exactly on the yellow limit, below", "49", "green"],
-    ["just outside the yellow limit", "51.000001", "yellow"],
-    ["just inside the red limit", "52.499999", "yellow"],
-    ["exactly on the red limit, above", "52.5", "yellow"],
-    ["exactly on the red limit, below", "47.5", "yellow"],
-    ["just outside the red limit", "52.500001", "red"],
-    ["just outside the red limit, below", "47.499999", "red"],
-  ];
-  it.each(cases)("is %s: %s gives %s", (_, value, status) => {
-    expect(accuracyStatus(value, "50", limits)).toBe(status);
+describe("accuracyStatus with absolute limits, decimal input (G-03, D13)", () => {
+  it("reads a comma and trailing zeros as the same decimal", () => {
+    expect(accuracyStatus("5,20", "5.000", ABSOLUTE)).toBe("green");
   });
+});
 
+describe("accuracyStatus with percentage limits, edge values (G-03, D13)", () => {
+  const limits = PERCENT;
   it("takes the percentage of the size of a negative correct value", () => {
     expect(accuracyStatus("-51", "-50", limits)).toBe("green");
     expect(accuracyStatus("-52.6", "-50", limits)).toBe("red");

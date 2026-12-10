@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { type FocusEvent, type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+import { ScrollRegion } from "@/components/lab-records/scroll-region";
 import { LabLogo } from "@/components/simulations/lab-logo";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -246,14 +247,12 @@ export function DashboardBoard({
   const region = useRef<HTMLElement>(null);
   const focus = useKeepCellFocus(region);
   return (
-    <section
+    <ScrollRegion
       ref={region}
       onFocus={focus.onFocus}
       onBlur={focus.onBlur}
-      aria-label={m.dashboard_board_label({ name })}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (WCAG 2.1.1).
-      tabIndex={0}
-      className="relative max-h-[70svh] scroll-pt-20 scroll-pl-28 overflow-auto rounded-lg border outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:scroll-pl-60 xl:scroll-pl-[40rem] [&>[data-slot=table-container]]:overflow-visible"
+      label={m.dashboard_board_label({ name })}
+      className="max-h-[70svh] scroll-pt-20 scroll-pl-28 overflow-auto sm:scroll-pl-60 xl:scroll-pl-[40rem]"
     >
       <Table>
         <TableCaption className="sr-only">{m.dashboard_board_caption()}</TableCaption>
@@ -343,6 +342,6 @@ export function DashboardBoard({
           })}
         </TableBody>
       </Table>
-    </section>
+    </ScrollRegion>
   );
 }

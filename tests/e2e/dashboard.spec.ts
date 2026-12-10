@@ -15,8 +15,7 @@ import {
   releaseOpenCell,
   seedDashboard,
 } from "./dashboard-seed";
-import { devLogin, expectHydrated } from "./fixtures";
-import { appUrl } from "./run-env";
+import { devLogin, expectHydrated, usePreferences } from "./fixtures";
 import { finishRunningSimulations } from "./running-simulation";
 
 const TEACHER = "teacher@example.test";
@@ -179,10 +178,7 @@ test("the board reflows at 320 px and passes axe in light, dark and Dutch (WCAG 
     ["light", "nl"],
     ["dark", "nl"],
   ] as const) {
-    await page.context().addCookies([
-      { name: "EDULIMS_THEME", value: theme, url: appUrl() },
-      { name: "EDULIMS_LOCALE", value: locale, url: appUrl() },
-    ]);
+    await usePreferences(page.context(), theme, locale);
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
     const name = locale === "nl" ? dutch("nav_dashboard") : "Dashboard";
