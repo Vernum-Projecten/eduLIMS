@@ -19,7 +19,7 @@ import {
   parseMeasurementId,
   parseMeasurementSource,
 } from "../../lib/results.ts";
-import { recordAudit, recordCommittedAudit } from "../audit/record.ts";
+import { recordCommittedAudit } from "../audit/record.ts";
 import type { DB } from "../db/schema.gen.ts";
 import { assertStudent } from "../lab-records/access.ts";
 import { ensurePatientEhr, type PatientEhrClient } from "../lab-records/patient-ehr.ts";
@@ -30,7 +30,7 @@ import {
   type LabResultWriteSettings,
   writeFinalLabResult,
 } from "../openehr/lab-result-writer.ts";
-import { failureCause, logFailure, logSecurityEvent } from "../security-log.ts";
+import { logFailure, logSecurityEvent } from "../security-log.ts";
 import { findWorkingStudentLab } from "../simulations/student-access.ts";
 import { done, type ResultsActor, type ResultsResult, refused } from "./access.ts";
 import { classifyWriteError, errorCode, type FailureClass } from "./ehr-write-failure.ts";
@@ -38,11 +38,11 @@ import {
   dueWrites,
   type ResultWriteLease,
   recordFailure,
-  recordFinalFailure,
   recordWritten,
   takeLease,
   writeState,
 } from "./ehr-write-lease.ts";
+import { failed } from "./ehr-write-record.ts";
 
 /** What a released measurement records of the device that measured it. */
 export interface ReleasedMeasurementDevice {
@@ -329,58 +329,4 @@ async function writeUnderLease(
     });
   }
   return "written";
-}
-
-/** A failed attempt: the code `last_error` stores, its class, and the error behind it. */
-interface AttemptFailure {
-  code: string;
-  failure: FailureClass;
-  error?: LabResultWriteError | undefined;
-}
-
-/**
- * Records a failed attempt under `lease`. A permanent failure ends the row `failed` with an
- * activity-log row in one transaction and returns `failed`. A transient one is counted with its
- * pause, logged with ids only when its error code changed, and returns `pending`.
- */
-async function failed(
-  db: Kysely<DB>,
-  measurementId: MeasurementId,
-  lease: ResultWriteLease,
-  { code, failure, error }: AttemptFailure,
-): Promise<"pending" | "failed"> {
-  if (failure.class === "permanent") {
-    const ended = await db.transaction().execute(async (trx) => {
-      const ids = await recordFinalFailure(trx, measurementId, lease, code);
-      if (ids === null) return false;
-      // NOTE: #442, B4; the administrators see the final failure with ids and codes only.
-      await recordAudit(trx, {
-        action: "lab_result_record_failed",
-        actor: { type: "system" },
-        outcome: "failure",
-        target: { type: "lab", id: ids.labId },
-        reason: failure.reason,
-        metadata: {
-          simulation_id: ids.simulationId,
-          measurement_id: measurementId,
-          lab_request_id: ids.requestId,
-          test_id: ids.testId,
-          ...(failure.httpStatus === undefined ? {} : { http_status: failure.httpStatus }),
-        },
-      });
-      return true;
-    });
-    // NOTE: #382; a lost lease means another run holds the row and records its outcome.
-    return ended ? "failed" : "pending";
-  }
-  if ((await recordFailure(db, measurementId, lease, code)) !== "changed") return "pending";
-  const cause = error?.kind === "openehr" && "cause" in error.error ? error.error.cause : undefined;
-  logSecurityEvent("error", "ferroehr_result_pending", {
-    outcome: "failure",
-    target_type: "measurement",
-    target_id: measurementId,
-    reason: code,
-    cause: cause === undefined ? undefined : failureCause(cause),
-  });
-  return "pending";
 }

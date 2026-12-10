@@ -7,7 +7,12 @@
 import { describe, expect, it } from "vitest";
 import type { OpenEhrError } from "../openehr/errors.ts";
 import type { LabResultWriteError } from "../openehr/lab-result-writer.ts";
-import { classifyOpenEhrError, classifyWriteError, errorCode } from "./ehr-write-failure.ts";
+import {
+  classifyOpenEhrError,
+  classifyWriteError,
+  errorCode,
+  UID_CONFLICT_ATTEMPTS,
+} from "./ehr-write-failure.ts";
 
 const refused = (status: number): OpenEhrError => ({
   kind: "refused",
@@ -17,8 +22,8 @@ const refused = (status: number): OpenEhrError => ({
 });
 
 describe("classifyOpenEhrError (#442)", () => {
-  it.each([400, 403, 404, 405, 406, 410, 412, 415, 422, 499])(
-    "ends a refusal with %i: the same request fails the same way",
+  it.each([400, 422])(
+    "ends a refusal of the body with %i: every attempt sends the same body",
     (status) => {
       expect(classifyOpenEhrError(refused(status))).toEqual({
         class: "permanent",
@@ -28,12 +33,45 @@ describe("classifyOpenEhrError (#442)", () => {
     },
   );
 
-  it.each([408, 429, 500, 501, 502, 503, 504, 302, 399, 600])(
-    "retries a refusal with %i",
+  it.each([403, 404, 405, 406, 408, 410, 412, 413, 415, 421, 423, 425, 429, 499])(
+    "retries a refusal with %i, which a configuration fix or time can change",
     (status) => {
       expect(classifyOpenEhrError(refused(status))).toEqual({ class: "transient" });
     },
   );
+
+  it.each([500, 501, 502, 503, 504, 302, 399, 600])("retries a refusal with %i", (status) => {
+    expect(classifyOpenEhrError(refused(status))).toEqual({ class: "transient" });
+  });
+
+  it.each([400, 404, 422, 403])(
+    "retries every refusal of the token endpoint, a %i included",
+    (status) => {
+      expect(
+        classifyOpenEhrError({ kind: "refused", target: "token_endpoint", status, code: null }),
+      ).toEqual({ class: "transient" });
+    },
+  );
+
+  it("keeps FerroEHR's problem code when it has the shape of one, and drops anything else", () => {
+    const coded = (code: string): OpenEhrError => ({
+      kind: "refused",
+      target: "ferroehr",
+      status: 422,
+      code,
+    });
+    expect(classifyOpenEhrError(coded("validation-failed"))).toEqual({
+      class: "permanent",
+      reason: "http_client_error",
+      httpStatus: 422,
+      problemCode: "validation-failed",
+    });
+    expect(classifyOpenEhrError(coded("Not A Code"))).toEqual({
+      class: "permanent",
+      reason: "http_client_error",
+      httpStatus: 422,
+    });
+  });
 
   it.each<[string, OpenEhrError]>([
     ["no connection", { kind: "unreachable", target: "ferroehr", cause: new TypeError("x") }],
@@ -65,8 +103,20 @@ describe("classifyWriteError (#442)", () => {
     });
   });
 
-  it.each(["uid_conflict", "foreign_contribution"] as const)("ends a %s", (kind) => {
-    expect(classifyWriteError({ kind })).toEqual({ class: "permanent", reason: kind });
+  it("ends a foreign_contribution at once", () => {
+    expect(classifyWriteError({ kind: "foreign_contribution" })).toEqual({
+      class: "permanent",
+      reason: "foreign_contribution",
+    });
+  });
+
+  it("ends a uid_conflict only at its 3rd attempt (review of #451)", () => {
+    expect(classifyWriteError({ kind: "uid_conflict" })).toEqual({
+      class: "permanent",
+      reason: "uid_conflict",
+      afterAttempts: UID_CONFLICT_ATTEMPTS,
+    });
+    expect(UID_CONFLICT_ATTEMPTS).toBe(3);
   });
 
   it("classifies a FerroEHR failure as the call it came from", () => {

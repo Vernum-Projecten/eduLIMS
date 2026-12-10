@@ -4,7 +4,7 @@
 // The reads of a lab's measurements and results (S14, S15, D11) on a real database: the team sees
 // every measurement and its own tolerance and nothing of a teacher (Q-SIM-1); a teacher of the
 // simulation sees every measurement with the released one marked; everyone else gets nothing.
-import type { Kysely } from "kysely";
+import { type Kysely, sql } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import { SECRET_RED, SECRET_VALUE, SECRET_YELLOW } from "../correct-values/test-helpers.ts";
 import type { DB } from "../db/schema.gen.ts";
@@ -89,6 +89,23 @@ describe("the student's results page (S14, S15)", () => {
       expect(text).not.toContain(secret);
     }
     expect(text).not.toMatch(/accuracy|correct|yellow|red_limit|green/i);
+  });
+
+  it("shows a failed write as failed, and nothing of why (#442, Q-SIM-1)", async () => {
+    const { database, w, second } = await open();
+    await sql`update result_ehr_writes set state = 'failed', attempts = 1,
+        last_error = 'openehr:refused:422', failed_at = now() where measurement_id = ${second}`.execute(
+      database,
+    );
+    const page = await readStudentResults(database, w.student, w.labId);
+    const hba1c = page?.requests[0]?.tests.find((test) => test.testId === w.hba1c);
+    expect(hba1c?.release).toMatchObject({ measurementId: second, record: "failed" });
+    const text = JSON.stringify(page);
+    expect(text).not.toMatch(/last_?error|failed_?at|http_?status|openehr|refused/i);
+    const lines = await securityLines(async () => {
+      expect(await readStudentResults(database, w.otherLabStudent, w.labId)).toBeNull();
+    });
+    expect(lines).toContainEqual(notFoundLine(w.otherLabStudent.id, "lab", w.labId));
   });
 
   it("answers another lab's student, a student outside the simulation and a malformed id with null, logged", async () => {

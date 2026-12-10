@@ -12,7 +12,7 @@ import { createTestDb } from "../db/test-db.ts";
 import { failure, type OpenEhrError, type OpenEhrResult, success } from "../openehr/errors.ts";
 import { auditRows, securityLines } from "../simulations/test-helpers.ts";
 import { runPendingResultWrites, writeReleasedResult } from "./ehr-write.ts";
-import { analyserDeps, ferroEhr, released, writeRow } from "./test-ehr-write.ts";
+import { analyserDeps, ferroEhr, released, VERSION, writeRow } from "./test-ehr-write.ts";
 import { resultsWorld } from "./test-helpers.ts";
 
 let db: Kysely<DB> | undefined;
@@ -48,25 +48,22 @@ function failedAt(database: Kysely<DB>, measurementId: string) {
 }
 
 describe("a write FerroEHR refuses for good (#442, ITS-REST 1.1.0 HTTP status codes)", () => {
-  it.each([400, 404, 422])(
-    "ends failed at once on a %i, with its code and time",
-    async (status) => {
-      const { database, w } = await open();
-      const id = await released(database, w);
-      const { client } = ferroEhr();
-      client.createContribution.mockImplementation(async () => refused(status));
-      expect(await writeReleasedResult(analyserDeps(database, client), id)).toBe("failed");
-      expect(await writeRow(database, id)).toMatchObject({
-        state: "failed",
-        attempts: 1,
-        last_error: `openehr:refused:${status}`,
-        version_uid: null,
-      });
-      const row = await failedAt(database, id);
-      expect(row.failed_at).toBeInstanceOf(Date);
-      expect(row.lease_id).toBeNull();
-    },
-  );
+  it.each([400, 422])("ends failed at once on a %i, with its code and time", async (status) => {
+    const { database, w } = await open();
+    const id = await released(database, w);
+    const { client } = ferroEhr();
+    client.createContribution.mockImplementation(async () => refused(status));
+    expect(await writeReleasedResult(analyserDeps(database, client), id)).toBe("failed");
+    expect(await writeRow(database, id)).toMatchObject({
+      state: "failed",
+      attempts: 1,
+      last_error: `openehr:refused:${status}`,
+      version_uid: null,
+    });
+    const row = await failedAt(database, id);
+    expect(row.failed_at).toBeInstanceOf(Date);
+    expect(row.lease_id).toBeNull();
+  });
 
   it("is retried no more: the schedule takes nothing and asks FerroEHR nothing", async () => {
     const { database, w } = await open();
@@ -86,7 +83,9 @@ describe("a write FerroEHR refuses for good (#442, ITS-REST 1.1.0 HTTP status co
     const { database, w } = await open();
     const id = await released(database, w, "5.37");
     const { client } = ferroEhr();
-    client.createContribution.mockImplementation(async () => refused(422));
+    client.createContribution.mockImplementation(async () =>
+      failure({ kind: "refused", target: "ferroehr", status: 422, code: "validation-failed" }),
+    );
     const lines = await securityLines(() =>
       writeReleasedResult(analyserDeps(database, client), id),
     );
@@ -104,35 +103,72 @@ describe("a write FerroEHR refuses for good (#442, ITS-REST 1.1.0 HTTP status co
           lab_request_id: w.requestId,
           test_id: w.hba1c,
           http_status: 422,
+          openehr_code: "validation-failed",
         },
       },
     ]);
     const logged = lines.filter((line) => line["event"] === "lab_result_record_failed");
     expect(logged).toHaveLength(1);
+    expect(lines.filter((line) => line["event"] === "ferroehr_result_failed_final")).toEqual([
+      expect.objectContaining({
+        level: "error",
+        outcome: "failure",
+        target_type: "measurement",
+        target_id: id,
+        reason: "openehr:refused:422",
+        status: 422,
+      }),
+    ]);
     for (const line of lines) {
       const { time: _time, ...fields } = line;
       expect(JSON.stringify(fields)).not.toContain("5.37");
     }
   });
 
-  it("ends failed on a 409 whose contribution FerroEHR does not hold (uid_conflict)", async () => {
+  it("retries a 409 whose contribution the read-back does not find, and ends it at the 3rd attempt (uid_conflict)", async () => {
+    const { database, w } = await open();
+    const id = await released(database, w);
+    const { client } = ferroEhr();
+    // A 409 on the commit, then a 404 on the read-back (`getContribution` answers null).
+    client.createContribution.mockImplementation(async () => success({ outcome: "conflict" }));
+    const deps = analyserDeps(database, client);
+    for (const attempts of [1, 2]) {
+      await due(database);
+      expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1, failed: 0 });
+      expect(await writeRow(database, id)).toMatchObject({
+        state: "pending",
+        attempts,
+        last_error: "uid_conflict",
+      });
+    }
+    expect(await auditRows(database, "lab_result_record_failed")).toEqual([]);
+    await due(database);
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 0, failed: 1 });
+    expect(await writeRow(database, id)).toMatchObject({
+      state: "failed",
+      attempts: 3,
+      last_error: "uid_conflict",
+    });
+    expect(client.getContribution).toHaveBeenCalledTimes(3);
+    expect(await auditRows(database, "lab_result_record_failed")).toEqual([
+      expect.objectContaining({ reason_code: "uid_conflict", target_id: w.labId }),
+    ]);
+  });
+
+  it("lands a 409 whose contribution the read-back finds on a later attempt", async () => {
     const { database, w } = await open();
     const id = await released(database, w);
     const { client } = ferroEhr();
     client.createContribution.mockImplementation(async () => success({ outcome: "conflict" }));
+    const deps = analyserDeps(database, client);
     await due(database);
-    expect(await runPendingResultWrites(analyserDeps(database, client))).toEqual({
-      written: 0,
-      pending: 0,
-      failed: 1,
-    });
-    expect(await writeRow(database, id)).toMatchObject({
-      state: "failed",
-      last_error: "uid_conflict",
-    });
-    expect(await auditRows(database, "lab_result_record_failed")).toEqual([
-      expect.objectContaining({ reason_code: "uid_conflict", target_id: w.labId }),
-    ]);
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1, failed: 0 });
+    client.getContribution.mockImplementation(async (_, uid) =>
+      success({ uid: { value: uid }, versions: [{ id: { value: VERSION } }] }),
+    );
+    await due(database);
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 1, pending: 0, failed: 0 });
+    expect((await writeRow(database, id)).state).toBe("written");
   });
 
   it("ends failed when FerroEHR answers with another contribution (foreign_contribution)", async () => {
@@ -177,6 +213,12 @@ describe("a write a retry can still land (#442)", () => {
     ["a 500", { kind: "refused", target: "ferroehr", status: 500, code: null }],
     ["a 429", { kind: "refused", target: "ferroehr", status: 429, code: null }],
     ["a 408", { kind: "refused", target: "ferroehr", status: 408, code: null }],
+    ["a 404", { kind: "refused", target: "ferroehr", status: 404, code: null }],
+    ["a 403", { kind: "refused", target: "ferroehr", status: 403, code: null }],
+    [
+      "a 404 of the token endpoint",
+      { kind: "refused", target: "token_endpoint", status: 404, code: null },
+    ],
     [
       "a timeout",
       { kind: "timeout", target: "ferroehr", cause: new DOMException("t", "TimeoutError") },

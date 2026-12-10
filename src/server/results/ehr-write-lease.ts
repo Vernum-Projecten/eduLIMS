@@ -98,13 +98,14 @@ export interface FailedWrite {
 /**
  * Ends the write `failed` under `lease` with its error code (#442): one more attempt, the time of
  * the failure, and no next attempt the schedule takes. Returns the ids of its measurement, or
- * `null` when the lease was lost.
+ * `null` when the lease was lost or this attempt would be fewer than `minAttempts`.
  */
 export async function recordFinalFailure(
   db: Kysely<DB>,
   measurementId: MeasurementId,
   lease: ResultWriteLease,
   code: string,
+  minAttempts = 1,
 ): Promise<FailedWrite | null> {
   const failed = await sql<FailedWrite>`
     update result_ehr_writes w
@@ -115,7 +116,7 @@ export async function recordFinalFailure(
         failed_at = now()
     from measurements m
     where w.measurement_id = ${measurementId} and w.state = 'pending' and w.lease_id = ${lease}
-      and m.id = w.measurement_id
+      and m.id = w.measurement_id and w.attempts + 1 >= ${minAttempts}
     returning m.lab_id::text as "labId", m.simulation_id::text as "simulationId",
       m.request_id::text as "requestId", m.test_id::text as "testId"`.execute(db);
   return failed.rows[0] ?? null;

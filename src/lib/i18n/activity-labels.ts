@@ -256,6 +256,9 @@ function integrationParts(metadata: AuditMetadata): string[] {
   if (metadata.http_status !== undefined) {
     parts.push(m.admin_activity_detail_http_status({ status: String(metadata.http_status) }));
   }
+  if (metadata.openehr_code) {
+    parts.push(m.admin_activity_detail_openehr_code({ code: metadata.openehr_code }));
+  }
   return parts;
 }
 

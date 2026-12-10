@@ -807,7 +807,8 @@ the eduLIMS database (S14, S15, #270). The service is `src/server/results/`.
   never writes a second.
 - **Pending, retried, never skipped.** A write that fails for a reason a
   retry can change (FerroEHR unreachable or past its timeout, a `5xx`, a
-  `408` or `429`, a refused credential, a success answer eduLIMS cannot use,
+  `404` or any `4xx` but `400` and `422`, anything from the token endpoint,
+  a refused credential, a success answer eduLIMS cannot use,
   an EHR not created yet, an analyser result without its serial number until
   #158) stays `pending` with its error code and pauses 2^(n-1) minutes after
   the n-th failure, at most 60 minutes; the exponent is clamped
@@ -823,17 +824,24 @@ the eduLIMS database (S14, S15, #270). The service is `src/server/results/`.
   logs once. A written row never changes again (a trigger), as the
   released result never does.
 - **Failed for good, and shown to the administrators.** A write no retry can
-  land ends `failed` at once with its error code and the time
-  (`src/server/results/ehr-write-failure.ts`, #442): any other `4xx` from
-  FerroEHR (ITS-REST 1.1.0, "HTTP status codes": after a `400` the client
-  should not repeat the request unchanged, and every attempt sends the same
-  composition), a value that cannot be a composition, a `409` without the
-  contribution eduLIMS sent or with another one, and a release row that is
-  gone or incomplete. The retry schedule takes it no more. In the same
-  transaction it writes a `lab_result_record_failed` row to the activity log
-  with the lab, the simulation, the measurement, the request and the test as
-  ids, the reason as a code and, for a refusal, the HTTP status. The team
-  sees that the result is not in the patient's record, never why.
+  land ends `failed` with its error code and the time
+  (`src/server/results/ehr-write-failure.ts`, #442): FerroEHR refuses the body
+  with `400` or `422` (ITS-REST 1.1.0, `contribution_create.yaml` and
+  `422.yaml`; every attempt sends the same body), a value that cannot be a
+  composition, a contribution under eduLIMS's `uid` that is not the one it
+  sent, a `409` whose contribution the read-back does not find on 3 attempts
+  (a commit not yet visible gets 1 and 2 minutes), and a release row that is
+  gone or incomplete. Anything from the token endpoint and every other status
+  stays transient, because a configuration fix can change it. The retry
+  schedule takes a failed write no more. In the same transaction it writes a
+  `lab_result_record_failed` row to the activity log with the lab, the
+  simulation, the measurement, the request and the test as ids, the reason as
+  a code and, for a refusal, the HTTP status and FerroEHR's problem code; the
+  security log stream gets `ferroehr_result_failed_final`. The team sees that
+  the result is not in the patient's record, never why. After a fix, the
+  operator puts failed writes back to pending with the host CLI
+  (`results requeue <measurement-id>|--all-failed`, `docs/deployment.md`),
+  which logs `lab_result_record_requeued` per write.
 - **What reaches FerroEHR, and what stays.** The composition carries the
   sample number and the material as the team typed them from the form. They
   are fictional by S11, and students are told not to type real data. A delete

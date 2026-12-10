@@ -72,8 +72,9 @@ they run with `read_only: true`. The server needs no `node_modules`: the
 build bundles every dependency into `.output/`. The tools image (published as
 `edulims-migrate`) holds the production `node_modules` and the sources from
 `pnpm deploy`, and runs the host CLI `src/server/cli.ts` with Node.js 26's
-type stripping: `migrate` by default, and `prune`, `admin grant|revoke` and
-`idp add|list|enable|disable|rekey` when the operator names them. It has no
+type stripping: `migrate` by default, and `prune`, `admin grant|revoke`,
+`idp add|list|enable|disable|rekey` and `results requeue` when the operator
+names them. It has no
 shell and no package manager, so every operator command is a
 `docker compose run` against it.
 
@@ -1001,6 +1002,35 @@ While the app container is pruning, it prints that another prune is running
 and removes nothing. The backups above keep deleted rows for another 30 days,
 until the oldest dump is removed.
 
+## Result writes that failed
+
+eduLIMS writes each released result to the patient's record in FerroEHR and
+retries a write that fails for a reason time or a fix can change (FerroEHR
+or its token endpoint unreachable, a timeout, a `5xx`, a refused credential,
+a `404`). A write that no retry can land ends `failed`: FerroEHR refused the
+composition itself (`400` or `422`), answered a `409` whose contribution it
+did not return on 3 attempts, or the release behind it is incomplete. Each
+one writes a `lab_result_record_failed` event to the activity log in the
+Admin portal, with the lab, the measurement, the reason and, for a refusal,
+the HTTP status and FerroEHR's problem code, and a
+`ferroehr_result_failed_final` line to the security log stream. The team
+sees that the result is not in the patient's record.
+
+After you fix the cause (a mapping in a new eduLIMS release, FerroEHR's
+template or configuration), put the failed writes back to pending from the
+tools image:
+
+```sh
+docker compose run --rm edulims-migrate results requeue <measurement-id>
+docker compose run --rm edulims-migrate results requeue --all-failed
+```
+
+The measurement id is in the activity-log event. Each requeued write gets a
+`lab_result_record_requeued` event (as `system`, ids only), and the app
+container retries it within a minute. A write that has not failed is left as
+it is; an unknown measurement id exits with code 1. Developers run the same
+command with `node src/server/cli.ts results requeue …`.
+
 ## Shipping logs off the host
 
 eduLIMS writes every security event to its stdout as one JSON line, and Docker
@@ -1036,7 +1066,7 @@ its cause by error class and code (a SQLSTATE such as `42P01`, or
 
 | `event` | When |
 |---|---|
-| every action of the activity log (`authn_login_success`, `authz_role_change`, `idp_created`, `admin_grant_created`, `sys_retention_prune`, `sys_data_key_rotated` and the others) | the same moment the row is written to the activity log in the Admin portal, also for the host commands (`admin grant` and `revoke`, `idp add`, `enable`, `disable` and `rekey`), which act as `system`; a refused host command writes its row with `"outcome":"refused"` and the reason code (`last_admin`, `role_conflict`, `exists`) |
+| every action of the activity log (`authn_login_success`, `authz_role_change`, `idp_created`, `admin_grant_created`, `sys_retention_prune`, `sys_data_key_rotated` and the others) | the same moment the row is written to the activity log in the Admin portal, also for the host commands (`admin grant` and `revoke`, `idp add`, `enable`, `disable` and `rekey`, `results requeue`), which act as `system`; a refused host command writes its row with `"outcome":"refused"` and the reason code (`last_admin`, `role_conflict`, `exists`) |
 | `migration_failed` | `migrate` failed: the migration, the direction and the cause, or `database_tls_required` |
 | `retention_prune_failed` | a prune failed, scheduled or by hand |
 | `cli_command_failed` | a host command stopped on an error: the command, the cause, and for a configuration error the names of the invalid variables |

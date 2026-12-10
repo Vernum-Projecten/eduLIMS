@@ -66,6 +66,7 @@ export const EDULIMS_AUDIT_ACTIONS = [
   "lab_measurement_recorded",
   "lab_result_released",
   "lab_result_record_failed",
+  "lab_result_record_requeued",
   "test_created",
   "test_changed",
   "test_retired",
@@ -246,6 +247,11 @@ export const auditMetadataSchema = z.strictObject({
   lab_request_id: z.uuid().optional(),
   /** The HTTP status FerroEHR refused a result write with, on a `lab_result_record_failed` (#442). */
   http_status: z.number().int().min(100).max(599).optional(),
+  /** FerroEHR's problem code of that refusal (`validation-failed`), never its detail text (#442). */
+  openehr_code: z
+    .string()
+    .regex(/^[a-z0-9-]{1,64}$/)
+    .optional(),
   /** How a student came into a lab, on a `lab_member_joined` (S10). */
   join_via: z.enum(["email", "code"]).optional(),
   /** What a `lab_logo_changed` did to the lab's logo (#292); never the image or its name. */
