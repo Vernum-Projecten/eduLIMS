@@ -50,7 +50,7 @@ tools() {
   need jq
   need yq
   need python3
-  yq --version 2>&1 | grep -q 'mikefarah' || { echo "citation: yq must be mikefarah yq 4 (https://github.com/mikefarah/yq)" >&2; exit 2; }
+  grep -q 'mikefarah' < <(yq --version 2>&1) || { echo "citation: yq must be mikefarah yq 4 (https://github.com/mikefarah/yq)" >&2; exit 2; }
 }
 
 # The venv's python with the pinned validator, created on first use.
