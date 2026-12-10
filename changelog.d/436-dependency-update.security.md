@@ -1,0 +1,1 @@
+- Dependencies are updated to their newest patch and minor releases, which clears the published advisories for dompurify, cross-spawn, ws, fast-xml-parser, minimatch and css-what; Keycloak, Fluent Bit and the distroless Node.js base image move to their newest digests.
