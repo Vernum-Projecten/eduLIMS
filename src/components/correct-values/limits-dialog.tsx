@@ -91,8 +91,8 @@ export function EditLimits({ test }: Readonly<{ test: TestRow }>) {
         onClick={() => setOpen(true)}
       >
         <SlidersHorizontalIcon aria-hidden="true" data-icon="inline-start" />
-        {m.correct_values_limits_set()}
-        <span className="sr-only"> {m.correct_values_limits_for({ test: test.name })}</span>
+        {m.correct_values_limits_set()}{" "}
+        <span className="sr-only">{m.correct_values_limits_for({ test: test.name })}</span>
       </Button>
       <LimitsDialog
         control={{

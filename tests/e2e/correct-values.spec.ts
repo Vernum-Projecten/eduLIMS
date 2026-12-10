@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Ruben Talstra
 // SPDX-License-Identifier: Apache-2.0
 
-// The state of a simulation and its correct values (D10, D13, #267, #381): a teacher enters one
-// value, pastes more, changes one with the keyboard, sets a test's limits on the correct-values
-// page, starts and finishes the simulation from the overview behind a confirmation, and an
+// The state of a simulation and its correct values (D10, D13, #267, #381, #462): a teacher adds a
+// sample number by hand and types its value, removes and restores the row, pastes more, changes
+// one with the keyboard, sets a test's limits on the correct-values page, starts and finishes the simulation from the overview behind a confirmation, and an
 // administrator sees the catalogue lock the test (#393); a student reaches none of it. Axe in
 // light, dark and Dutch. Every test, value and limit is invented (Q-PRIV-4).
 import { randomBytes } from "node:crypto";
@@ -108,7 +108,7 @@ async function openPage(page: Page, simulation: string, label: string): Promise<
   await expect(page.getByRole("heading", { level: 1, name: label, exact: true })).toBeVisible();
 }
 
-test("a teacher enters, pastes and changes correct values, sets limits, starts and finishes (D10, D13)", async ({
+test("a teacher adds a sample by hand, pastes and changes correct values, sets limits, starts and finishes (D10, D13)", async ({
   page,
   browser,
 }) => {
@@ -154,18 +154,66 @@ test("a teacher enters, pastes and changes correct values, sets limits, starts a
   await expect(page.getByRole("link", { name: lab, exact: true })).toBeVisible();
   await seatStudent(simulationId, lab);
 
-  // No correct values yet: the empty state holds the one action, pasting the grid (#401).
+  // No correct values yet: the page says what a correct value is, and the grid already has a
+  // column for the test, so a teacher can type a value without pasting first (#462).
   await openPage(page, simulation, "Correct values");
-  await expect(page.getByText("No correct values yet", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      "A correct value is the value the teams should find for a test on a sample number from your own request forms.",
+    ),
+  ).toBeVisible();
   await expect(
     page.getByText("Only the teachers of this simulation see these values. Students never do."),
   ).toBeVisible();
+  await expect(testHeader(page, testName)).toBeVisible();
+  await expect(
+    page.getByText("No sample numbers yet. Add one above, or paste values from a spreadsheet."),
+  ).toBeVisible();
+  await axe(page);
+
+  // Add a sample number by hand: its row appears and focus goes to its first cell; a value is
+  // typed with the keyboard alone (D10, WCAG 2.1.1).
+  const addField = page.getByLabel("Sample number", { exact: true });
+  await expectHydrated(addField);
+  await addField.fill("S-100");
+  await page.getByRole("button", { name: "Add sample number" }).click();
+  await expect(page.getByRole("rowheader", { name: "S-100" })).toBeVisible();
+  await expect(page.locator(":focus")).toHaveAccessibleName(/ of sample S-100: no correct value$/);
+  const s100 = cell(page, testName, "S-100");
+  await s100.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel(`Correct value of ${testName} for sample S-100`)).toBeFocused();
+  await page.keyboard.type("4,4");
+  await page.keyboard.press("Enter");
+  await expect(s100).toHaveAccessibleName(`${testName} of sample S-100: 4.4 mmol/L`);
+  await expect(s100).toBeFocused();
+  // A sample number already in the table is refused at its field.
+  await addField.fill("s-100");
+  await page.getByRole("button", { name: "Add sample number" }).click();
+  await expect(page.getByText("This sample number is already in the table.")).toBeVisible();
+  await expect(addField).toHaveAttribute("aria-invalid", "true");
+  await axe(page);
+  await addField.fill("");
+
+  // Remove the row from its menu, then take it back with Undo (WCAG 3.3.4).
+  await page.getByRole("button", { name: "Actions for sample S-100" }).click();
+  await page.getByRole("menuitem", { name: "Remove sample number" }).click();
+  const mainStatus = page.getByRole("main").getByRole("status");
+  await expect(
+    mainStatus.filter({ hasText: "Removed sample number S-100. Values removed: 1." }),
+  ).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "S-100" })).toHaveCount(0);
+  await mainStatus.getByRole("button", { name: "Undo" }).click();
+  await expect(mainStatus.filter({ hasText: "Restored sample number S-100." })).toBeVisible();
+  await expect(s100).toHaveAccessibleName(`${testName} of sample S-100: 4.4 mmol/L`);
+
+  // Paste stays the quick way for a long list, with an example of the layout (#462).
   const pasteValues = page.getByRole("button", { name: "Paste values" });
   await expect(pasteValues).toHaveCount(1);
-  await expectHydrated(pasteValues);
   await pasteValues.click();
-  const pasteDialog = page.getByRole("dialog", { name: "Paste the grid" });
-  const grid = pasteDialog.getByLabel("Grid to paste");
+  const pasteDialog = page.getByRole("dialog", { name: "Paste correct values" });
+  await expect(pasteDialog.getByRole("region", { name: "Example of the layout" })).toBeVisible();
+  const grid = pasteDialog.getByLabel("Table to paste");
 
   // An unknown test is refused at its header, and a value that is no number at its cell; the
   // preview marks each, and nothing is stored (WCAG 3.3.1). The paste takes no more test
@@ -251,8 +299,8 @@ test("a teacher enters, pastes and changes correct values, sets limits, starts a
     );
   expect(await overflow()).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Paste values" }).click();
-  const narrowPaste = page.getByRole("dialog", { name: "Paste the grid" });
-  await narrowPaste.getByLabel("Grid to paste").fill(`Sample\t${testName}\nS-9\t1,5`);
+  const narrowPaste = page.getByRole("dialog", { name: "Paste correct values" });
+  await narrowPaste.getByLabel("Table to paste").fill(`Sample\t${testName}\nS-9\t1,5`);
   await expect(narrowPaste.getByRole("region", { name: "Preview of the paste" })).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
   await narrowPaste.getByRole("button", { name: "Cancel" }).click();

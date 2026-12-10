@@ -9,11 +9,12 @@ import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getDb } from "../db/index.ts";
 import { requireRole } from "../middleware.ts";
-import { removeCorrectValue, setCorrectValues, setLimits } from "./actions.ts";
+import { removeCorrectValue, removeSampleValues, setCorrectValues, setLimits } from "./actions.ts";
 import { getCorrectValuesPage } from "./queries.ts";
 import {
   correctValueIdInput,
   correctValuesPageInput,
+  sampleValuesInput,
   setCorrectValuesInput,
   setLimitsInput,
 } from "./schemas.ts";
@@ -41,6 +42,12 @@ export const removeCorrectValueFn = createServerFn({ method: "POST" })
   .middleware([teacher])
   .validator(correctValueIdInput)
   .handler(({ data, context }) => removeCorrectValue(getDb(), context.user, data));
+
+/** Removes every correct value of one sample number in a simulation, in one write (#462). */
+export const removeSampleValuesFn = createServerFn({ method: "POST" })
+  .middleware([teacher])
+  .validator(sampleValuesInput)
+  .handler(({ data, context }) => removeSampleValues(getDb(), context.user, data));
 
 /** Sets the accuracy limits of one test in a simulation (D13). */
 export const setLimitsFn = createServerFn({ method: "POST" })

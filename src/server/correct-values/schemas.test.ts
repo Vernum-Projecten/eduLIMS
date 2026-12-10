@@ -8,11 +8,13 @@ import {
   SAMPLE_NUMBER_MAX,
 } from "../../lib/correct-values.ts";
 import {
+  addSampleSchema,
   correctValueIdInput,
   correctValueRowSchema,
   gridPasteSchema,
   gridProblemMessage,
   limitsFormSchema,
+  sampleValuesInput,
   setCorrectValuesInput,
   setLimitsInput,
 } from "./schemas.ts";
@@ -202,5 +204,45 @@ describe("the accuracy limits (D13)", () => {
         red: "2",
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("adding a sample number to the grid (#462)", () => {
+  const schema = addSampleSchema(["S-101", "S-102"]);
+
+  it("takes a new sample number, trimmed", () => {
+    expect(schema.parse({ sampleNumber: " S-103 " })).toEqual({ sampleNumber: "S-103" });
+  });
+
+  it("refuses a sample number already in the grid, regardless of case", () => {
+    expect(messages(schema.safeParse({ sampleNumber: " s-101" }))).toEqual([
+      "This sample number is already in the table.",
+    ]);
+  });
+
+  it("holds the sample number rule of a correct value", () => {
+    expect(messages(schema.safeParse({ sampleNumber: " " }))).toEqual(["Enter the sample number."]);
+    expect(messages(schema.safeParse({ sampleNumber: "S-\u0007" }))).toEqual([
+      "A sample number cannot hold control characters.",
+    ]);
+    expect(schema.safeParse({ sampleNumber: "S".repeat(SAMPLE_NUMBER_MAX + 1) }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("removing the values of a sample number (#462)", () => {
+  it("takes a simulation id and a sample number", () => {
+    expect(sampleValuesInput.parse({ simulationId: ID, sampleNumber: " S-1 " })).toEqual({
+      simulationId: ID,
+      sampleNumber: "S-1",
+    });
+  });
+
+  it("refuses a malformed simulation id and an empty sample number", () => {
+    expect(sampleValuesInput.safeParse({ simulationId: "x", sampleNumber: "S-1" }).success).toBe(
+      false,
+    );
+    expect(sampleValuesInput.safeParse({ simulationId: ID, sampleNumber: "" }).success).toBe(false);
   });
 });

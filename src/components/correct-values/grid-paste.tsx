@@ -6,6 +6,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CircleAlertIcon, ClipboardPasteIcon } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { pasteExample } from "@/components/correct-values/grid-model";
 import type { GridStatus } from "@/components/correct-values/values-grid";
 import { useAppForm } from "@/components/form/app-form";
 import { ScrollRegion } from "@/components/lab-records/scroll-region";
@@ -191,10 +192,60 @@ function PastePreview({
 }
 
 /**
- * The page's primary action, pasting a grid from a spreadsheet, and its dialog (#401). The page
- * shows `button` in its header once a test has a value and in the empty state before, and
- * `dialog` once; focus returns to whichever button is on screen, else to the page's `h1`
- * (WCAG 2.4.3). A saved paste is one write through the correct-value service: all or nothing.
+ * A small example of the layout a paste expects (#462): the first catalogue tests by their real
+ * names and invented sample numbers and values (Q-PRIV-4), with one empty cell.
+ */
+function PasteExample({ tests }: Readonly<{ tests: readonly { name: string }[] }>) {
+  const example = pasteExample(tests);
+  if (example === null) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="font-medium text-sm">{m.correct_values_paste_example()}</p>
+      <ScrollRegion label={m.correct_values_paste_example()}>
+        <Table className="text-xs">
+          <TableCaption className="sr-only">{m.correct_values_paste_example()}</TableCaption>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{m.correct_values_col_sample()}</TableHead>
+              {example.tests.map((name) => (
+                <TableHead key={name} scope="col" className="whitespace-normal">
+                  {name}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {example.rows.map((row) => (
+              <TableRow key={row.sampleNumber}>
+                <TableHead scope="row">{row.sampleNumber}</TableHead>
+                {row.values.map((value, index) => (
+                  <TableCell
+                    // biome-ignore lint/suspicious/noArrayIndexKey: an example cell is its position.
+                    key={index}
+                    className="tabular-nums"
+                  >
+                    {value === "" ? (
+                      <span className="text-muted-foreground">
+                        {m.correct_values_paste_example_empty()}
+                      </span>
+                    ) : (
+                      formatDecimal(value)
+                    )}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ScrollRegion>
+    </div>
+  );
+}
+
+/**
+ * The quick way to enter many correct values, pasting a grid from a spreadsheet, and its dialog
+ * (#401, #462). The page shows `button` in its header and `dialog` once; focus returns to the
+ * button, else to the page's `h1` (WCAG 2.4.3). A saved paste is one write through the correct-value service: all or nothing.
  * An empty cell leaves a stored value as it is; a cell of the grid clears one.
  */
 export function useGridPaste(
@@ -205,7 +256,7 @@ export function useGridPaste(
   const openerRef = useRef<HTMLButtonElement>(null);
   return {
     button: (
-      <Button ref={openerRef} type="button" onClick={() => setOpen(true)}>
+      <Button ref={openerRef} type="button" variant="outline" onClick={() => setOpen(true)}>
         <ClipboardPasteIcon aria-hidden="true" data-icon="inline-start" />
         {m.correct_values_grid_paste_open()}
       </Button>
@@ -310,6 +361,7 @@ function GridPasteDialog({
               <DialogDescription>{m.correct_values_grid_paste_description()}</DialogDescription>
             </DialogHeader>
             <form.FormErrors />
+            <PasteExample tests={tests} />
             <FieldGroup>
               <form.AppField name="text">
                 {(field) => (

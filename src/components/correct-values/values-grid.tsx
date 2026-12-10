@@ -1,30 +1,29 @@
 // SPDX-FileCopyrightText: Ruben Talstra
 // SPDX-License-Identifier: Apache-2.0
 
-import { revalidateLogic } from "@tanstack/react-form";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { TableIcon } from "lucide-react";
+import { TableIcon, Trash2Icon } from "lucide-react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AddSampleForm } from "@/components/correct-values/add-sample";
+import { CellEditor } from "@/components/correct-values/cell-editor";
 import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { z } from "zod";
-import { EditLimits, LimitsText, type TestRow } from "@/components/correct-values/limits-dialog";
-import { useAppForm } from "@/components/form/app-form";
+  cellKey,
+  gridOf,
+  nextCell,
+  type Position,
+  sampleRows,
+} from "@/components/correct-values/grid-model";
+import { EditLimits, LimitsText } from "@/components/correct-values/limits-dialog";
 import { ScrollRegion } from "@/components/lab-records/scroll-region";
 import { PAGE_TITLE_ID } from "@/components/shell/page-frame";
+import { RowActions } from "@/components/shell/row-actions";
 import { focusById } from "@/components/simulations/focus";
 import { useSimulationAction } from "@/components/simulations/use-simulation-action";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -40,22 +39,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { m } from "@/i18n/messages";
-import { parseDecimal } from "@/lib/decimal";
-import { applyServerRefusal } from "@/lib/forms/server-refusal";
-import { formatDecimal } from "@/lib/i18n/format";
-import { missingLimitsMessage, simulationErrorMessage } from "@/lib/i18n/simulation-labels";
+import { formatDecimal, formatNumber } from "@/lib/i18n/format";
 import { unitSymbol } from "@/lib/ucum";
-import { removeCorrectValueFn, setCorrectValuesFn } from "@/server/correct-values/functions";
-import type { CorrectValueEntry, CorrectValuesPage } from "@/server/correct-values/queries";
+import { removeSampleValuesFn, setCorrectValuesFn } from "@/server/correct-values/functions";
 import {
   correctValuesInvalidation,
   correctValuesQueryOptions,
 } from "@/server/correct-values/query-options";
-import {
-  refusedTestIds,
-  simulationErrorCode,
-  simulationMutationOptions,
-} from "@/server/simulations/query-options";
+import { simulationMutationOptions } from "@/server/simulations/query-options";
 
 /** What the page's status line says after a save, and how to take a clear back (WCAG 3.3.4). */
 export interface GridStatus {
@@ -68,72 +59,12 @@ const GRID_HELP = "values-grid-help";
 /** The id of the grid's scroll region, where focus goes when the cell it had is gone. */
 const GRID_REGION = "values-grid";
 
-/** Returns the key of a sample number and a test, the sample number regardless of case. */
-function cellKey(sampleNumber: string, testId: string): string {
-  return `${sampleNumber.toLowerCase()}\u0000${testId}`;
-}
-
 /** Returns the id of the button of a cell. */
 function cellId(row: number, column: number): string {
   return `values-grid-cell-${row}-${column}`;
 }
 
-/** The grid of a simulation: its tests as columns, its sample numbers as rows, values by cell. */
-interface Grid {
-  tests: TestRow[];
-  samples: string[];
-  cells: Map<string, CorrectValueEntry>;
-}
-
-function gridOf(page: CorrectValuesPage): Grid {
-  const samples: string[] = [];
-  const seen = new Set<string>();
-  const cells = new Map<string, CorrectValueEntry>();
-  for (const value of page.values) {
-    const key = value.sampleNumber.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      samples.push(value.sampleNumber);
-    }
-    cells.set(cellKey(value.sampleNumber, value.testId), value);
-  }
-  const tests = page.tests.map((test) => ({ ...test, simulationId: page.simulationId }));
-  return { tests, samples, cells };
-}
-
-/** A cell by its position. */
-interface Position {
-  row: number;
-  column: number;
-}
-
-/** Returns the cell a key moves to from `at`, or `null` for a key the grid does not take. */
-export function nextCell(
-  key: string,
-  at: Position,
-  rows: number,
-  columns: number,
-): Position | null {
-  const clamp = (value: number, size: number) => Math.min(Math.max(value, 0), size - 1);
-  switch (key) {
-    case "ArrowUp":
-      return { row: clamp(at.row - 1, rows), column: at.column };
-    case "ArrowDown":
-      return { row: clamp(at.row + 1, rows), column: at.column };
-    case "ArrowLeft":
-      return { row: at.row, column: clamp(at.column - 1, columns) };
-    case "ArrowRight":
-      return { row: at.row, column: clamp(at.column + 1, columns) };
-    case "Home":
-      return { row: at.row, column: 0 };
-    case "End":
-      return { row: at.row, column: columns - 1 };
-    default:
-      return null;
-  }
-}
-
-/** Where focus goes after a write: the same sample and test when they are still there. */
+/** Where focus goes after a change: the same sample and test when they are still there. */
 interface Pending {
   sampleKey: string;
   testId: string;
@@ -141,33 +72,40 @@ interface Pending {
 }
 
 /**
- * The correct values of a simulation as one grid (D10, D13, #401): its sample numbers as rows,
- * the tests it uses as columns with their accuracy limits in a second header row, the correct
- * value in each cell; an empty cell holds no correct value. The grid is one Tab stop: the arrow
- * keys, Home and End move between the cells (a roving tabindex), Enter edits a cell, Enter saves,
- * Escape or leaving the cell cancels, and saving it empty clears the value, with Undo in the
- * page's status line (WCAG 2.1.1, 3.3.4). It scrolls in a named region (WCAG 1.4.10).
- * Teacher-scoped: the read behind it refuses every other caller (Q-SIM-1).
+ * The correct values of a simulation as one grid (D10, D13, #401, #462): every active test of
+ * the catalogue as a column with its accuracy limits in a second header row, the sample numbers
+ * as rows, the correct value in each cell; an empty cell holds no correct value. A teacher adds
+ * a sample number above the grid; its row stays on this screen until its first value is saved.
+ * Each row's menu removes the row with all its values in one write, with Undo. The grid is one
+ * Tab stop: the arrow keys, Home and End move between the cells (a roving tabindex), Enter edits
+ * a cell, Enter saves, Escape or leaving the cell cancels, and saving it empty clears the value,
+ * with Undo in the page's status line (WCAG 2.1.1, 3.3.4). It scrolls in a named region
+ * (WCAG 1.4.10). Teacher-scoped: the read behind it refuses every other caller (Q-SIM-1).
  */
 export function ValuesGrid({
   simulationId,
-  emptyAction,
   onSaved,
 }: Readonly<{
   simulationId: string;
-  emptyAction: ReactNode;
   /** Takes what a saved or cleared cell says, for the page's status line (WCAG 4.1.3). */
   onSaved: (status: GridStatus) => void;
 }>) {
   const { data: page, isFetching } = useSuspenseQuery(correctValuesQueryOptions(simulationId));
-  const grid = useMemo(() => gridOf(page), [page]);
+  // Sample numbers added on this screen that have no stored value yet (UI state, #462).
+  const [added, setAdded] = useState<string[]>([]);
+  const grid = useMemo(() => gridOf(page, added), [page, added]);
   const [active, setActive] = useState<Position>({ row: 0, column: 0 });
   const [editing, setEditing] = useState<Position | null>(null);
   const pending = useRef<Pending | null>(null);
   const queryClient = useQueryClient();
+  const keys = correctValuesInvalidation.values(simulationId);
   const callSet = useServerFn(setCorrectValuesFn);
-  const restore = useSimulationAction(
-    simulationMutationOptions(queryClient, callSet, correctValuesInvalidation.values(simulationId)),
+  const callRemoveSample = useServerFn(removeSampleValuesFn);
+  const restore = useSimulationAction(simulationMutationOptions(queryClient, callSet, keys), {
+    success: null,
+  });
+  const removeSample = useSimulationAction(
+    simulationMutationOptions(queryClient, callRemoveSample, keys),
     { success: null },
   );
   const rows = grid.samples.length;
@@ -177,7 +115,7 @@ export function ValuesGrid({
     column: Math.min(active.column, Math.max(columns - 1, 0)),
   };
 
-  // After a write the grid reads anew: focus stays on the sample and test it was on, or moves
+  // After a change the grid reads anew: focus stays on the sample and test it was on, or moves
   // to the nearest cell when its row or column went, or to the region when no cell is left
   // (WCAG 2.4.3).
   useEffect(() => {
@@ -204,20 +142,69 @@ export function ValuesGrid({
     if (refocus) requestAnimationFrame(() => focusById(cellId(at.row, at.column)));
   }, []);
 
-  if (columns === 0 || rows === 0) {
+  if (columns === 0) {
     return (
       <Empty className="border">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <TableIcon aria-hidden="true" />
           </EmptyMedia>
-          <EmptyTitle>{m.correct_values_empty_title()}</EmptyTitle>
-          <EmptyDescription>{m.correct_values_grid_empty()}</EmptyDescription>
+          <EmptyTitle>{m.correct_values_no_tests_title()}</EmptyTitle>
+          <EmptyDescription>{m.correct_values_no_tests_description()}</EmptyDescription>
         </EmptyHeader>
-        <EmptyContent>{emptyAction}</EmptyContent>
       </Empty>
     );
   }
+
+  const firstTest = grid.tests[0]?.id ?? "";
+
+  const addSample = (sampleNumber: string) => {
+    pending.current = {
+      sampleKey: sampleNumber.toLowerCase(),
+      testId: firstTest,
+      at: { row: rows, column: 0 },
+    };
+    setAdded((previous) => [...previous, sampleNumber]);
+    onSaved({ message: m.correct_values_add_sample_done({ sample: sampleNumber }) });
+  };
+
+  const dropAdded = (sampleNumber: string) =>
+    setAdded((previous) =>
+      previous.filter((sample) => sample.toLowerCase() !== sampleNumber.toLowerCase()),
+    );
+
+  const removeRow = async (sampleNumber: string, row: number) => {
+    const here = {
+      sampleKey: sampleNumber.toLowerCase(),
+      testId: firstTest,
+      at: { row, column: 0 },
+    };
+    const stored = sampleRows(grid, sampleNumber);
+    // Set before the write: the grid reads anew while the write settles.
+    pending.current = here;
+    if (stored.length > 0) {
+      try {
+        await removeSample.mutateAsync({ simulationId, sampleNumber });
+      } catch {
+        // NOTE: the mutation's toast names the refusal (WCAG 4.1.3); the row stays as it was.
+        pending.current = null;
+        return;
+      }
+    }
+    dropAdded(sampleNumber);
+    onSaved({
+      message: m.correct_values_remove_sample_done({
+        sample: sampleNumber,
+        count: formatNumber(stored.length),
+      }),
+      undo: async () => {
+        if (stored.length > 0) await restore.mutateAsync({ simulationId, rows: stored });
+        else setAdded((previous) => [...previous, sampleNumber]);
+        pending.current = here;
+        onSaved({ message: m.correct_values_remove_sample_restored({ sample: sampleNumber }) });
+      },
+    });
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, at: Position) => {
     const next = nextCell(event.key, at, rows, columns);
@@ -228,283 +215,160 @@ export function ValuesGrid({
   };
 
   return (
-    <div className="flex flex-col gap-2" aria-busy={isFetching}>
-      <p id={GRID_HELP} className="text-muted-foreground text-sm">
-        {m.correct_values_grid_help()}
-      </p>
-      <ScrollRegion id={GRID_REGION} label={m.correct_values_grid_region()}>
-        <Table>
-          <TableCaption className="sr-only">{m.correct_values_grid_caption()}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col" className="sticky left-0 bg-background">
-                {m.correct_values_col_sample()}
-              </TableHead>
-              {grid.tests.map((test) => (
-                <TableHead key={test.id} scope="col" className="min-w-40 whitespace-normal">
-                  <span className="font-semibold">{test.name}</span>
-                  {test.unit && (
-                    <span className="font-normal text-muted-foreground">
-                      {" "}
-                      ({unitSymbol(test.unit)})
-                    </span>
-                  )}
+    <div className="flex flex-col gap-4" aria-busy={isFetching}>
+      <AddSampleForm samples={grid.samples} onAdd={addSample} />
+      <div className="flex flex-col gap-2">
+        <p id={GRID_HELP} className="text-muted-foreground text-sm">
+          {m.correct_values_grid_help()}
+        </p>
+        <ScrollRegion id={GRID_REGION} label={m.correct_values_grid_region()}>
+          <Table>
+            <TableCaption className="sr-only">{m.correct_values_grid_caption()}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" className="sticky left-0 bg-background">
+                  {m.correct_values_col_sample()}
                 </TableHead>
-              ))}
-            </TableRow>
-            <TableRow>
-              <TableHead scope="row" className="sticky left-0 bg-background font-normal">
-                {m.correct_values_grid_limits_row()}
-              </TableHead>
-              {grid.tests.map((test) => (
-                <TableHead
-                  key={test.id}
-                  className="whitespace-normal py-2 align-top font-normal text-xs"
-                >
-                  <div className="flex flex-col items-start gap-1.5">
-                    <LimitsText test={test} blocksStart={false} />
-                    <EditLimits test={test} />
-                  </div>
+                <TableHead scope="col" className="w-10">
+                  <span className="sr-only">{m.correct_values_col_actions()}</span>
                 </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {grid.samples.map((sampleNumber, row) => (
-              <TableRow key={sampleNumber.toLowerCase()}>
-                <TableHead
-                  scope="row"
-                  className="sticky left-0 bg-background font-medium whitespace-nowrap"
-                >
-                  {sampleNumber}
-                </TableHead>
-                {grid.tests.map((test, column) => {
-                  const at = { row, column };
-                  const entry = grid.cells.get(cellKey(sampleNumber, test.id)) ?? null;
-                  const name = m.correct_values_grid_cell({
-                    test: test.name,
-                    sample: sampleNumber,
-                  });
-                  const isEditing = editing?.row === row && editing.column === column;
-                  return (
-                    <TableCell key={test.id} className="scroll-ml-32 p-1">
-                      {isEditing ? (
-                        <CellEditor
-                          simulationId={simulationId}
-                          sampleNumber={sampleNumber}
-                          test={test}
-                          entry={entry}
-                          fieldId={`${cellId(row, column)}-field`}
-                          onClose={(refocus) => close(at, refocus)}
-                          onWritten={(written) => {
-                            const here = {
-                              sampleKey: sampleNumber.toLowerCase(),
-                              testId: test.id,
-                              at,
-                            };
-                            pending.current = here;
-                            setEditing(null);
-                            const { cleared } = written;
-                            onSaved({
-                              message: written.message,
-                              ...(cleared && {
-                                undo: async () => {
-                                  await restore.mutateAsync({ simulationId, rows: [cleared.row] });
-                                  pending.current = here;
-                                  onSaved({ message: cleared.restored });
-                                },
-                              }),
-                            });
-                          }}
-                        />
-                      ) : (
-                        <Button
-                          id={cellId(row, column)}
-                          type="button"
-                          variant="ghost"
-                          tabIndex={current.row === row && current.column === column ? 0 : -1}
-                          aria-label={`${name}: ${
-                            entry
-                              ? `${formatDecimal(entry.value)}${test.unit ? ` ${unitSymbol(test.unit)}` : ""}`
-                              : m.correct_values_grid_no_value()
-                          }`}
-                          className="w-full justify-start tabular-nums"
-                          onFocus={() => setActive(at)}
-                          onClick={() => {
-                            setActive(at);
-                            setEditing(at);
-                          }}
-                          onKeyDown={(event) => onKeyDown(event, at)}
-                        >
-                          {entry ? (
-                            `${formatDecimal(entry.value)}${test.unit ? ` ${unitSymbol(test.unit)}` : ""}`
-                          ) : (
-                            <span aria-hidden="true" className="text-muted-foreground">
-                              –
-                            </span>
-                          )}
-                        </Button>
-                      )}
-                    </TableCell>
-                  );
-                })}
+                {grid.tests.map((test) => (
+                  <TableHead key={test.id} scope="col" className="min-w-40 whitespace-normal">
+                    <span className="font-semibold">{test.name}</span>
+                    {test.unit && (
+                      <span className="font-normal text-muted-foreground">
+                        {" "}
+                        ({unitSymbol(test.unit)})
+                      </span>
+                    )}
+                  </TableHead>
+                ))}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </ScrollRegion>
+              <TableRow>
+                <TableHead scope="row" className="sticky left-0 bg-background font-normal">
+                  {m.correct_values_grid_limits_row()}
+                </TableHead>
+                <TableCell />
+                {grid.tests.map((test) => (
+                  <TableHead
+                    key={test.id}
+                    className="whitespace-normal py-2 align-top font-normal text-xs"
+                  >
+                    <div className="flex flex-col items-start gap-1.5">
+                      <LimitsText test={test} blocksStart={false} />
+                      <EditLimits test={test} />
+                    </div>
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows === 0 && (
+                <TableRow>
+                  <TableCell
+                    colSpan={columns + 2}
+                    className="whitespace-normal py-6 text-center text-muted-foreground"
+                  >
+                    {m.correct_values_no_samples()}
+                  </TableCell>
+                </TableRow>
+              )}
+              {grid.samples.map((sampleNumber, row) => (
+                <TableRow key={sampleNumber.toLowerCase()}>
+                  <TableHead
+                    scope="row"
+                    className="sticky left-0 bg-background font-medium whitespace-nowrap"
+                  >
+                    {sampleNumber}
+                  </TableHead>
+                  <TableCell className="p-1">
+                    <RowActions label={m.correct_values_row_actions({ sample: sampleNumber })}>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => void removeRow(sampleNumber, row)}
+                      >
+                        <Trash2Icon aria-hidden="true" />
+                        {m.correct_values_remove_sample()}
+                      </DropdownMenuItem>
+                    </RowActions>
+                  </TableCell>
+                  {grid.tests.map((test, column) => {
+                    const at = { row, column };
+                    const entry = grid.cells.get(cellKey(sampleNumber, test.id)) ?? null;
+                    const name = m.correct_values_grid_cell({
+                      test: test.name,
+                      sample: sampleNumber,
+                    });
+                    const shown = entry
+                      ? `${formatDecimal(entry.value)}${test.unit ? ` ${unitSymbol(test.unit)}` : ""}`
+                      : null;
+                    const isEditing = editing?.row === row && editing.column === column;
+                    return (
+                      <TableCell key={test.id} className="scroll-ml-32 p-1">
+                        {isEditing ? (
+                          <CellEditor
+                            simulationId={simulationId}
+                            sampleNumber={sampleNumber}
+                            test={test}
+                            entry={entry}
+                            fieldId={`${cellId(row, column)}-field`}
+                            helpText={m.correct_values_grid_help()}
+                            onClose={(refocus) => close(at, refocus)}
+                            onWritten={(written) => {
+                              const here = {
+                                sampleKey: sampleNumber.toLowerCase(),
+                                testId: test.id,
+                                at,
+                              };
+                              pending.current = here;
+                              setEditing(null);
+                              const { cleared } = written;
+                              onSaved({
+                                message: written.message,
+                                ...(cleared && {
+                                  undo: async () => {
+                                    await restore.mutateAsync({
+                                      simulationId,
+                                      rows: [cleared.row],
+                                    });
+                                    pending.current = here;
+                                    onSaved({ message: cleared.restored });
+                                  },
+                                }),
+                              });
+                            }}
+                          />
+                        ) : (
+                          <Button
+                            id={cellId(row, column)}
+                            type="button"
+                            variant="ghost"
+                            tabIndex={current.row === row && current.column === column ? 0 : -1}
+                            aria-label={`${name}: ${shown ?? m.correct_values_grid_no_value()}`}
+                            className="w-full justify-start tabular-nums"
+                            onFocus={() => setActive(at)}
+                            onClick={() => {
+                              setActive(at);
+                              setEditing(at);
+                            }}
+                            onKeyDown={(event) => onKeyDown(event, at)}
+                          >
+                            {shown ?? (
+                              <span aria-hidden="true" className="text-muted-foreground">
+                                –
+                              </span>
+                            )}
+                          </Button>
+                        )}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </ScrollRegion>
+      </div>
     </div>
-  );
-}
-
-/** What a cell write says, and for a clear the value and the words that put it back. */
-interface Written {
-  message: string;
-  cleared?: {
-    row: { sampleNumber: string; testId: string; value: string };
-    restored: string;
-  };
-}
-
-/** What one cell edits: the value in the schema's decimal check, or empty to clear it. */
-const cellSchema = z.object({
-  value: z
-    .string()
-    .trim()
-    .refine((value) => value === "" || parseDecimal(value) !== null, {
-      error: () => m.correct_values_number_invalid(),
-    }),
-});
-
-function CellEditor({
-  simulationId,
-  sampleNumber,
-  test,
-  entry,
-  fieldId,
-  onClose,
-  onWritten,
-}: Readonly<{
-  simulationId: string;
-  sampleNumber: string;
-  test: TestRow;
-  entry: CorrectValueEntry | null;
-  fieldId: string;
-  onClose: (refocus: boolean) => void;
-  onWritten: (written: Written) => void;
-}>) {
-  const queryClient = useQueryClient();
-  const callSet = useServerFn(setCorrectValuesFn);
-  const callRemove = useServerFn(removeCorrectValueFn);
-  const keys = correctValuesInvalidation.values(simulationId);
-  // The page's status line is the one channel these writes speak through: no toast too.
-  const save = useSimulationAction(simulationMutationOptions(queryClient, callSet, keys), {
-    success: null,
-    toastErrors: false,
-  });
-  const remove = useSimulationAction(simulationMutationOptions(queryClient, callRemove, keys), {
-    success: null,
-    toastErrors: false,
-  });
-  // The field takes focus as the cell opens, its text selected to type over (WCAG 2.4.3).
-  useEffect(() => {
-    focusById(fieldId);
-    const input = document.getElementById(fieldId);
-    if (input instanceof HTMLInputElement) input.select();
-  }, [fieldId]);
-  const unit = test.unit ? ` ${unitSymbol(test.unit)}` : "";
-  const initial = { value: entry ? formatDecimal(entry.value) : "" };
-  const form = useAppForm({
-    defaultValues: initial,
-    validationLogic: revalidateLogic(),
-    validators: { onDynamic: cellSchema },
-    onSubmit: async ({ value, formApi }) => {
-      const typed = value.value.trim();
-      const names = { test: test.name, sample: sampleNumber };
-      try {
-        if (typed === "" && entry) {
-          await remove.mutateAsync({ simulationId, correctValueId: entry.id });
-          const old = `${formatDecimal(entry.value)}${unit}`;
-          onWritten({
-            message: m.correct_values_grid_cleared({ ...names, value: old }),
-            cleared: {
-              row: { sampleNumber, testId: test.id, value: entry.value },
-              restored: m.correct_values_grid_restored({ ...names, value: old }),
-            },
-          });
-          return;
-        }
-        if (typed === "") {
-          onClose(true);
-          return;
-        }
-        await save.mutateAsync({
-          simulationId,
-          rows: [{ sampleNumber, testId: test.id, value: typed }],
-        });
-        const stored = parseDecimal(typed);
-        onWritten({
-          message: m.correct_values_grid_saved({
-            ...names,
-            value: `${stored === null ? typed : formatDecimal(stored)}${unit}`,
-          }),
-        });
-      } catch (error) {
-        const code = simulationErrorCode(error);
-        const missing = code === "missing_limits";
-        // The refusal stays at the field, which keeps focus (WCAG 3.3.1).
-        applyServerRefusal(
-          formApi,
-          missing || code === "test_retired" || code === "test_not_found"
-            ? {
-                fields: {
-                  value: missing
-                    ? missingLimitsMessage(refusedTestIds(error), new Map([[test.id, test.name]]))
-                    : simulationErrorMessage(code),
-                },
-              }
-            : { form: simulationErrorMessage(code) },
-        );
-      }
-    },
-  });
-  return (
-    <form
-      noValidate
-      className="min-w-32"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void form.handleSubmit();
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        onClose(true);
-      }}
-      onBlur={(event) => {
-        // Leaving the cell for anything outside its editor cancels the edit.
-        if (event.currentTarget.contains(event.relatedTarget)) return;
-        onClose(false);
-      }}
-    >
-      <form.AppForm>
-        <form.FormErrors />
-        <form.AppField name="value">
-          {(field) => (
-            // The column and the row header label the cell on screen; the field's own label
-            // names both for a screen reader, and its description is the grid's instruction
-            // (WCAG 1.3.1, 2.5.3, 3.3.2).
-            <field.TextField
-              id={fieldId}
-              label={m.correct_values_grid_edit_label({ test: test.name, sample: sampleNumber })}
-              description={m.correct_values_grid_help()}
-              className="gap-1 [&_[data-slot=field-description]]:sr-only [&_[data-slot=field-label]]:sr-only"
-              inputMode="decimal"
-              autoComplete="off"
-            />
-          )}
-        </form.AppField>
-      </form.AppForm>
-    </form>
   );
 }

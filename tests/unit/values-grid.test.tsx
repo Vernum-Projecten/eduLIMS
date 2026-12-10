@@ -10,7 +10,7 @@
 // functions are mocked; every test, sample and value is invented (Q-PRIV-4).
 import { readFileSync } from "node:fs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storedText, useGridPaste } from "@/components/correct-values/grid-paste";
 import { type GridStatus, ValuesGrid } from "@/components/correct-values/values-grid";
@@ -38,9 +38,8 @@ vi.mock("@tanstack/react-start", async (original) => ({
 const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("@/lib/toast", () => ({ toast: toasts }));
 
-const { getCorrectValuesFn, setCorrectValuesFn, removeCorrectValueFn } = await import(
-  "@/server/correct-values/functions"
-);
+const { getCorrectValuesFn, setCorrectValuesFn, removeCorrectValueFn, removeSampleValuesFn } =
+  await import("@/server/correct-values/functions");
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -127,11 +126,7 @@ function renderGrid(page: CorrectValuesPage = PAGE) {
       <h1 id="page-title" tabIndex={-1}>
         Correct values
       </h1>
-      <ValuesGrid
-        simulationId={SIM}
-        emptyAction={<button type="button">Paste values</button>}
-        onSaved={saved}
-      />
+      <ValuesGrid simulationId={SIM} onSaved={saved} />
     </QueryClientProvider>,
   );
 }
@@ -155,7 +150,7 @@ describe("ValuesGrid (#401, the reviews of #408)", () => {
     expect(
       screen.getByRole("region", { name: "Correct values per sample and test" }),
     ).toBeDefined();
-    expect(screen.getByText(/^Enter edits a cell and saves it/)).toBeDefined();
+    expect(screen.getByText(/^Click a cell or press Enter to type a value/)).toBeDefined();
   });
 
   it("is one Tab stop, with the arrow keys, Home and End moving between cells", () => {
@@ -276,11 +271,114 @@ describe("ValuesGrid (#401, the reviews of #408)", () => {
     });
   });
 
-  it("shows the empty state with its action when the tests have no sample yet", () => {
-    renderGrid({ ...PAGE, values: [] });
-    expect(screen.getByText("No correct values yet")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Paste values" })).toBeDefined();
+  it("shows a column per active catalogue test before any value, and says there is no sample yet (#462)", () => {
+    renderGrid({ ...PAGE, values: [], tests: [] });
+    const grid = screen.getByRole("table");
+    expect(within(grid).getByRole("columnheader", { name: /^Glucose/ })).toBeDefined();
+    expect(within(grid).getByRole("columnheader", { name: /^Urea/ })).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: /^Set accuracy limits\s*for Glucose$/ }),
+    ).toBeDefined();
+    expect(
+      within(grid).getByText(
+        "No sample numbers yet. Add one above, or paste values from a spreadsheet.",
+      ),
+    ).toBeDefined();
+  });
+
+  it("shows the empty state when the catalogue has no test (#462)", () => {
+    renderGrid({ ...PAGE, values: [], tests: [], options: [] });
+    expect(screen.getByText("No tests in the catalogue yet")).toBeDefined();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("adding and removing a sample number (#462)", () => {
+  function addSample(sampleNumber: string) {
+    const field = screen.getByLabelText("Sample number");
+    fireEvent.change(field, { target: { value: sampleNumber } });
+    fireEvent.submit(field.closest("form") ?? field);
+    return field;
+  }
+
+  it("adds a row without storing anything and moves focus to its first cell", async () => {
+    renderGrid();
+    addSample(" S-3 ");
+    await waitFor(() => expect(document.activeElement).toBe(cell(/^Glucose of sample S-3: /)));
+    expect(cell(/^Urea of sample S-3: no correct value$/)).toBeDefined();
+    expect(saved).toHaveBeenCalledWith({
+      message:
+        "Added sample number S-3. Enter its values in its row. A row without values is not saved.",
+    });
+    expect(setCorrectValuesFn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sample number already in the table, regardless of case", async () => {
+    renderGrid();
+    const field = addSample("s-1");
+    expect(await screen.findByText("This sample number is already in the table.")).toBeDefined();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getAllByRole("rowheader", { name: /^S-1$/i })).toHaveLength(1);
+  });
+
+  it("saves the first value of an added row with the sample number as typed", async () => {
+    vi.mocked(setCorrectValuesFn).mockResolvedValue({
+      ok: true,
+      value: { added: 1, changed: 0, unchanged: 0 },
+    });
+    renderGrid();
+    addSample("S-3");
+    await waitFor(() => expect(cell(/^Urea of sample S-3/)).toBeDefined());
+    const field = openEditor(/^Urea of sample S-3/, "Correct value of Urea for sample S-3");
+    fireEvent.change(field, { target: { value: "4" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    await waitFor(() =>
+      expect(setCorrectValuesFn).toHaveBeenCalledWith({
+        data: { simulationId: SIM, rows: [{ sampleNumber: "S-3", testId: URE, value: "4" }] },
+      }),
+    );
+  });
+
+  it("removes a stored row in one write, and Undo stores its values again", async () => {
+    vi.mocked(removeSampleValuesFn).mockResolvedValue({ ok: true, value: { removed: 1 } });
+    vi.mocked(setCorrectValuesFn).mockResolvedValue({
+      ok: true,
+      value: { added: 1, changed: 0, unchanged: 0 },
+    });
+    renderGrid();
+    const menu = screen.getByRole("button", { name: "Actions for sample S-1" });
+    fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove sample number" }));
+    await waitFor(() =>
+      expect(removeSampleValuesFn).toHaveBeenCalledWith({
+        data: { simulationId: SIM, sampleNumber: "S-1" },
+      }),
+    );
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    const status = saved.mock.calls[0]?.[0];
+    expect(status?.message).toBe("Removed sample number S-1. Values removed: 1.");
+    await status?.undo?.();
+    expect(setCorrectValuesFn).toHaveBeenCalledWith({
+      data: { simulationId: SIM, rows: [{ sampleNumber: "S-1", testId: GLU, value: "5.2" }] },
+    });
+    expect(saved).toHaveBeenLastCalledWith({ message: "Restored sample number S-1." });
+  });
+
+  it("removes an added row without a value on screen only, and Undo brings it back", async () => {
+    renderGrid();
+    addSample("S-3");
+    await waitFor(() => expect(cell(/^Glucose of sample S-3/)).toBeDefined());
+    const menu = screen.getByRole("button", { name: "Actions for sample S-3" });
+    fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove sample number" }));
+    await waitFor(() => expect(screen.queryByRole("rowheader", { name: "S-3" })).toBeNull());
+    expect(removeSampleValuesFn).not.toHaveBeenCalled();
+    const status = saved.mock.lastCall?.[0];
+    expect(status?.message).toBe("Removed sample number S-3. Values removed: 0.");
+    await act(async () => {
+      await status?.undo?.();
+    });
+    expect(screen.getByRole("rowheader", { name: "S-3" })).toBeDefined();
   });
 });
 
@@ -304,9 +402,21 @@ describe("the paste of a grid (#401, the reviews of #408)", () => {
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Paste values" }));
-    const dialog = await screen.findByRole("dialog", { name: "Paste the grid" });
-    return { dialog, field: within(dialog).getByLabelText("Grid to paste") };
+    const dialog = await screen.findByRole("dialog", { name: "Paste correct values" });
+    return { dialog, field: within(dialog).getByLabelText("Table to paste") };
   }
+
+  it("shows an example layout with the catalogue's test names and invented sample numbers (#462)", async () => {
+    const { dialog } = await openPaste();
+    const example = within(dialog).getByRole("region", { name: "Example of the layout" });
+    expect(
+      within(example)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["Sample number", "Glucose", "Urea"]);
+    expect(within(example).getByRole("rowheader", { name: "S-002" })).toBeDefined();
+    expect(within(example).getByText("(empty)")).toBeDefined();
+  });
 
   it("marks an unknown test at its header and a bad value at its cell, and sends nothing", async () => {
     const { dialog, field } = await openPaste();
@@ -390,7 +500,7 @@ describe("the paste of a grid (#401, the reviews of #408)", () => {
         "Set the accuracy limits of Glucose before you start the simulation.",
       ),
     );
-    expect(screen.getByRole("dialog", { name: "Paste the grid" })).toBe(dialog);
+    expect(screen.getByRole("dialog", { name: "Paste correct values" })).toBe(dialog);
     expect(saved).not.toHaveBeenCalled();
   });
 

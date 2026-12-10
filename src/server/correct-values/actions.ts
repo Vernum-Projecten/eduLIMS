@@ -243,6 +243,40 @@ export function removeCorrectValue(
 }
 
 /**
+ * Removes every correct value of one sample number in a simulation the actor teaches, in one
+ * write (#462): the sample number matches regardless of case. Logs `simulation_value_removed`
+ * per value with ids only; `value_not_found` when the sample has no value.
+ */
+export function removeSampleValues(
+  db: Kysely<DB>,
+  actor: SimulationActor,
+  input: { simulationId: string; sampleNumber: string },
+): Promise<SimulationResult<{ removed: number }>> {
+  return withSimulation(db, actor, input.simulationId, async (trx, simulationId) => {
+    const removed = await trx
+      .deleteFrom("correct_values")
+      .where("simulation_id", "=", simulationId)
+      .where((eb) =>
+        eb(eb.fn("lower", ["sample_number"]), "=", eb.fn("lower", [eb.val(input.sampleNumber)])),
+      )
+      .returning(["id", "test_id"])
+      .execute();
+    if (removed.length === 0) return refused("value_not_found");
+    removed.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (const row of removed) {
+      await recordAudit(trx, {
+        action: "simulation_value_removed",
+        actor: { type: "user", id: actor.id },
+        target: { type: "simulation", id: simulationId },
+        outcome: "success",
+        metadata: { test_id: row.test_id, correct_value_id: row.id },
+      });
+    }
+    return done({ removed: removed.length });
+  });
+}
+
+/**
  * Sets the accuracy limits of one test in a simulation the actor teaches (D13): one kind for
  * both, the yellow limit and the red limit. Logs `simulation_limits_set` with the test's id; an
  * unknown test (`test_not_found`) and a retired test the simulation does not use
