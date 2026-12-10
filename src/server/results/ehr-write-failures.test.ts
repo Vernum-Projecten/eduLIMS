@@ -12,7 +12,7 @@ import type { DB } from "../db/schema.gen.ts";
 import { createTestDb } from "../db/test-db.ts";
 import { finalResultContributionUid } from "../openehr/contribution.ts";
 import type { OpenEhrResult } from "../openehr/errors.ts";
-import { securityLines } from "../simulations/test-helpers.ts";
+import { auditRows, securityLines } from "../simulations/test-helpers.ts";
 import { runPendingResultWrites, writeReleasedResult } from "./ehr-write.ts";
 import { MAX_PAUSE_MINUTES } from "./ehr-write-lease.ts";
 import { analyserDeps, ferroEhr, released, unreachable, writeRow } from "./test-ehr-write.ts";
@@ -154,7 +154,7 @@ describe("a write that keeps failing logs once per error code (#382)", () => {
   });
 });
 
-describe("a pending write whose release is missing (#382)", () => {
+describe("a pending write whose release is missing (#382, #442)", () => {
   async function orphan(database: Kysely<DB>, w: Awaited<ReturnType<typeof resultsWorld>>) {
     const id = await measure(database, w, "5.3");
     await database
@@ -164,24 +164,26 @@ describe("a pending write whose release is missing (#382)", () => {
     return id;
   }
 
-  it("stays pending with release:missing and the backoff, never the lease", async () => {
+  it("ends failed with release:missing, retried no more, with an activity-log row", async () => {
     const { database, w } = await open();
     const id = await orphan(database, w);
     const { client } = ferroEhr();
     const deps = analyserDeps(database, client);
-    const lines = await securityLines(async () => {
-      expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1 });
-      await due(database);
-      expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1 });
-    });
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 0, failed: 1 });
+    await due(database);
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 0, failed: 0 });
     expect(await writeRow(database, id)).toMatchObject({
-      state: "pending",
-      attempts: 2,
+      state: "failed",
+      attempts: 1,
       last_error: "release:missing",
-      pause_s: 2 * 60,
     });
-    expect(events(lines, "ferroehr_result_pending")).toEqual([
-      expect.objectContaining({ target_id: id, reason: "release:missing" }),
+    expect(await auditRows(database, "lab_result_record_failed")).toEqual([
+      expect.objectContaining({
+        outcome: "failure",
+        target_type: "lab",
+        target_id: w.labId,
+        reason_code: "release_missing",
+      }),
     ]);
     expect(client.createContribution).not.toHaveBeenCalled();
   });
@@ -206,9 +208,9 @@ describe("the lease of one attempt (#382)", () => {
       const first = runPendingResultWrites(deps);
       await vi.waitFor(() => expect(client.createContribution).toHaveBeenCalledTimes(1));
       await due(database);
-      expect(await runPendingResultWrites(deps)).toEqual({ written: 1, pending: 0 });
+      expect(await runPendingResultWrites(deps)).toEqual({ written: 1, pending: 0, failed: 0 });
       held.open();
-      expect(await first).toEqual({ written: 1, pending: 0 });
+      expect(await first).toEqual({ written: 1, pending: 0, failed: 0 });
     });
     expect(stored.size).toBe(1);
     expect(await writeRow(database, id)).toMatchObject({ state: "written", attempts: 0 });
@@ -228,9 +230,9 @@ describe("the lease of one attempt (#382)", () => {
     const first = runPendingResultWrites(deps);
     await vi.waitFor(() => expect(client.createContribution).toHaveBeenCalledTimes(1));
     await due(database);
-    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1 });
+    expect(await runPendingResultWrites(deps)).toEqual({ written: 0, pending: 1, failed: 0 });
     held.open();
-    expect(await first).toEqual({ written: 0, pending: 1 });
+    expect(await first).toEqual({ written: 0, pending: 1, failed: 0 });
     expect(await writeRow(database, id)).toMatchObject({
       state: "pending",
       attempts: 1,

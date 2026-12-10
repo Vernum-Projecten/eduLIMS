@@ -50,7 +50,7 @@ export function classify(answer: Answer): OpenEhrResult<Answer> {
   }
   const code = openEhrErrorCode(body);
   if (status === 401 || status === 403) {
-    // NOTE: FerroEHR book v5.7.0, `using-the-api/index.md`, "Which status a credential problem
+    // NOTE: FerroEHR book v6.0.0-rc7, `using-the-api/index.md`, "Which status a credential problem
     // gets": the challenge's `error` names the refusal, the problem type names it otherwise.
     const challenge = bearerChallengeError(answer.challenge);
     return failure({ kind: "auth_refused", target: "ferroehr", status, reason: challenge ?? code });

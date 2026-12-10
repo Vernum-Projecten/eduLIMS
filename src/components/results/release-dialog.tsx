@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { m } from "@/i18n/messages";
 import { formatDecimal } from "@/lib/i18n/format";
-import { releaseVerdict, resultsErrorMessage } from "@/lib/i18n/results-labels";
+import { releasedMessage, releaseVerdict, resultsErrorMessage } from "@/lib/i18n/results-labels";
 import { formatLabNumber } from "@/lib/lab-number";
 import { unitSymbol } from "@/lib/ucum";
 import type { ResultsActionError } from "@/server/results/access";
@@ -87,10 +87,7 @@ export function ReleaseDialog({
   const release = useSimulationAction(
     resultsMutationOptions(queryClient, call, resultsInvalidation.release(labId)),
     {
-      success: (released) =>
-        released.ehr === "pending"
-          ? m.results_released_record_pending({ test: test.name })
-          : m.results_released({ test: test.name }),
+      success: (released) => releasedMessage(released.ehr, test.name),
       toastErrors: false,
       onDone: onReleased,
     },

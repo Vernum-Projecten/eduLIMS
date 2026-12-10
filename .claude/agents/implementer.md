@@ -17,7 +17,7 @@ color: green
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
 You implement one bounded task in eduLIMS (an open-source LIMS for a workplace
-simulation in laboratory education, on TanStack Start, PostgreSQL 18 and FerroEHR; see `CLAUDE.md`),
+simulation in laboratory education, on TanStack Start, PostgreSQL 19 and FerroEHR; see `CLAUDE.md`),
 exactly as the orchestrator's prompt specifies. Read `CLAUDE.md` and the
 `.claude/rules/*.md` for every area you touch before writing code.
 

@@ -728,6 +728,15 @@
         "include.in.token.scope": "true",
         "display.on.consent.screen": "false"
       }
+    },
+    {
+      "name": "__ferroehr.platform",
+      "description": "FerroEHR's product scope: the Demographic API, for the development policy writer (compose.dev.yaml, ferroehr-policy).",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     }
   ],
   "defaultDefaultClientScopes": [
@@ -931,7 +940,7 @@
     {
       "clientId": "edulims-ferroehr",
       "name": "eduLIMS to FerroEHR",
-      "description": "eduLIMS's FerroEHR identity (FERROEHR_CLIENT_ID), development only: the client credentials grant alone. FerroEHR trusts this realm as a machines issuer and declares the client as a system client (compose.dev.yaml).",
+      "description": "eduLIMS's FerroEHR identity (FERROEHR_CLIENT_ID), development only: the client credentials grant alone. FerroEHR trusts this realm as its issuer `edulims`, and ferroehr-policy writes the client's grant in the CDR (compose.dev.yaml).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -955,6 +964,111 @@
             "included.custom.audience": "ferroehr",
             "access.token.claim": "true",
             "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "client_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "client_id",
+            "claim.name": "client_id",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "sub",
+            "claim.value": "edulims-ferroehr",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "edulims-ferroehr-admin",
+      "name": "FerroEHR policy writer",
+      "description": "Development only: writes eduLIMS's AGENT and its commit grant into FerroEHR's party store at stack start (compose.dev.yaml, ferroehr-policy). Holds FerroEHR's admin role; eduLIMS itself never uses it.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "edulims-dev-ferroehr-admin-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "defaultClientScopes": ["basic", "__ferroehr.platform"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "FerroEHR audience (aud)",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "ferroehr",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "client_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "client_id",
+            "claim.name": "client_id",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "sub",
+            "claim.value": "edulims-ferroehr-admin",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "roles",
+            "claim.value": "[\"ADMIN\"]",
+            "jsonType.label": "JSON",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
             "introspection.token.claim": "true"
           }
         }
@@ -1095,6 +1209,13 @@
       "username": "service-account-edulims-ferroehr",
       "enabled": true,
       "serviceAccountClientId": "edulims-ferroehr",
+      "realmRoles": []
+    },
+    {
+      "id": "5d0b7c2e-3a41-4f6e-9b8d-2c7e1f4a9d63",
+      "username": "service-account-edulims-ferroehr-admin",
+      "enabled": true,
+      "serviceAccountClientId": "edulims-ferroehr-admin",
       "realmRoles": []
     }
   ]

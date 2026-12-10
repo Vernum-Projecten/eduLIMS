@@ -100,7 +100,7 @@ releases on 2026-11-11; `package.json` takes them when the dependency lands.
 
 | Item | Pin | Where |
 |---|---|---|
-| PostgreSQL | 18 (image `postgres:18.6`, pinned by digest) | Compose files |
+| PostgreSQL | 19 (image `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7`, PostgreSQL 19.0, in the Compose files; `postgres:19.0-alpine` in the CI service containers; each pinned by digest) | Compose files, `.github/workflows/ci.yml` |
 | FerroEHR | the release the deployment pins; openEHR ITS-REST 1.1.0, AQL 1.1 | Compose files |
 | FerroBRIDGE | the release the deployment pins; HL7 v2 over MLLP | Compose files |
 

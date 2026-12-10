@@ -166,6 +166,9 @@ test("filters on a user found by name and opens their user sheet (#36)", async (
   await searchBox.fill("admin@example");
   const option = page.getByRole("option", { name: /Test Administrator/ });
   await expect(option).toBeVisible();
+  // The empty live region stays in the accessibility tree, so its next message is announced
+  // (WCAG 4.1.3, #443).
+  await expect(page.getByRole("dialog", { name: "By user" }).getByRole("status")).toHaveText("");
   await axe(page);
   await option.click();
   await expect(page).toHaveURL(/actor=/);

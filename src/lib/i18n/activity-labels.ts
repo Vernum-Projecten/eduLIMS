@@ -128,6 +128,11 @@ const REASON_LABELS: Readonly<Record<string, () => string>> = {
   no_tolerance: m.admin_activity_reason_no_tolerance,
   tolerance_changed: m.admin_activity_reason_tolerance_changed,
   ehr_pending: m.admin_activity_reason_ehr_pending,
+  release_missing: m.admin_activity_reason_release_missing,
+  release_no_patient: m.admin_activity_reason_release_no_patient,
+  release_unknown_source: m.admin_activity_reason_release_unknown_source,
+  uid_conflict: m.admin_activity_reason_uid_conflict,
+  foreign_contribution: m.admin_activity_reason_foreign_contribution,
   value_invalid: m.admin_activity_reason_value_invalid,
   not_manual_test: m.admin_activity_reason_not_manual_test,
   source_mismatch: m.admin_activity_reason_source_mismatch,
@@ -247,6 +252,12 @@ function integrationParts(metadata: AuditMetadata): string[] {
   }
   if (metadata.auth_reason) {
     parts.push(m.admin_activity_detail_auth_reason({ code: metadata.auth_reason }));
+  }
+  if (metadata.http_status !== undefined) {
+    parts.push(m.admin_activity_detail_http_status({ status: String(metadata.http_status) }));
+  }
+  if (metadata.openehr_code) {
+    parts.push(m.admin_activity_detail_openehr_code({ code: metadata.openehr_code }));
   }
   return parts;
 }

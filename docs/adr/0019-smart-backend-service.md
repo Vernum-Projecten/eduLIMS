@@ -126,11 +126,52 @@ scope grammar"):
 - The answer to #131 X1 needs eduLIMS to create or look up EHRs over REST,
   which needs a wider scope than the table above.
 
+## Update, 2026-12-10 (#432)
+
+FerroEHR 6.0.0-rc7 keeps the decision: eduLIMS stays one backend service
+with `system/` scopes, and its scopes are unchanged
+(`system/template-*.r`, `system/composition-*.cr`, one
+`system/aql-<name>.s` per stored query). What changed is where FerroEHR
+declares the system client:
+
+- `[[authz.system_client]]`, with its `writes` and `facilities`, is gone.
+  No key of `ferroehr.toml` declares a system client; what it may do is the
+  grants its party holds in the CDR (FerroEHR book v6.0.0-rc7,
+  `operational-policy.md`, "What a system client may do").
+- eduLIMS's grant is an `AGENT` that carries its issuer and client id, and a
+  `ROLE` with one `commit_composition` capability: origin `device`, device
+  identifier issuer `https://edulims.eu/id/analyser`, template
+  `eduLIMS-lab.v1`, one facility. FerroEHR's administrator writes both
+  through the Demographic API; the one-shot `ferroehr-policy` does that
+  (`docs/deployment.md`, "eduLIMS's grant in FerroEHR"). eduLIMS never holds
+  the administrator client.
+- The configuration keeps only the ceiling of what the CDR may grant,
+  `[authz.grants] allowed = ["commit_composition"]` (`operational-policy.md`,
+  "The grant ceiling").
+- Issuers are named tables, `[auth.issuer.edulims]`; the issuer kind
+  `machines` and `app_only` are gone. A client credentials token is a system
+  caller when its `sub` is its client id (RFC 9068 §2.2;
+  `identity-providers.md`, "Who the caller is").
+- `[auth.smart] backend_clients` is gone. `system/aql-*` counts only for a
+  client the CDR grants `query_system_wide` (`smart-app-launch.md`, "What
+  each route requires"); eduLIMS has no such grant and still runs named
+  stored queries.
+- The committer of a system client now carries an `external_ref` to the
+  client's `ACTOR` (`operational-policy.md`, "What a system client may do",
+  Attribution). It still names no person.
+
+The consequence "FerroEHR enforces the template and the facility on every
+write" holds: the grant names both, and the CI integration lane proves the
+refusal of another template (#364).
+
 ## References
 
 - openEHR ITS-REST Release 1.1.0, SMART App Launch:
   <https://specifications.openehr.org/releases/ITS-REST/Release-1.1.0/smart_app_launch.html>
   (§1.3, §6.4, §7.2, §7.3, §8.1).
-- FerroEHR book v5.7.0: `smart-app-launch.md`, `identity-providers.md`,
-  `security/committer.md`, `installation/config-auth.md`.
-- Issues #228, #226, #225, #146, #144, #131; ADR 0013.
+- FerroEHR book v5.7.0, for the decision: `smart-app-launch.md`,
+  `identity-providers.md`, `security/committer.md`,
+  `installation/config-auth.md`.
+- FerroEHR book v6.0.0-rc7, for the update: `operational-policy.md`,
+  `smart-app-launch.md`, `identity-providers.md`.
+- Issues #228, #226, #225, #146, #144, #131, #432; ADR 0013.

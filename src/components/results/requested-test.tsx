@@ -8,6 +8,7 @@ import {
   CircleDashedIcon,
   ClockIcon,
   FileCheckIcon,
+  FileXIcon,
   FlaskConicalIcon,
   PlusIcon,
   SendIcon,
@@ -90,6 +91,13 @@ function Range({ lower, upper, unit }: Readonly<{ lower: string; upper: string; 
   );
 }
 
+const RECORD_ICONS = {
+  written: FileCheckIcon,
+  pending: ClockIcon,
+  failed: FileXIcon,
+  none: ClockIcon,
+} as const satisfies Record<PatientRecordState, unknown>;
+
 /**
  * Where a released result stands in the patient's record (#148), with an icon and text, never
  * colour alone (WCAG 1.4.1); nothing for a control request, which has no patient (S16).
@@ -97,7 +105,7 @@ function Range({ lower, upper, unit }: Readonly<{ lower: string; upper: string; 
 function PatientRecord({ state }: Readonly<{ state: PatientRecordState }>) {
   const label = patientRecordLabel(state);
   if (label === null) return null;
-  const Icon = state === "written" ? FileCheckIcon : ClockIcon;
+  const Icon = RECORD_ICONS[state];
   return (
     <>
       <dt className="text-muted-foreground">{m.results_record()}</dt>

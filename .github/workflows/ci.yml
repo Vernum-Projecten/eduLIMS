@@ -193,7 +193,7 @@ jobs:
 
   # Unit tests with coverage. vitest.config.ts holds the 70% thresholds the
   # maintainability requirement sets for the core, so a drop fails here. The
-  # database tests run on a PostgreSQL 18 service container (the image of the
+  # database tests run on a PostgreSQL 19 service container (the image of the
   # e2e lane) as the non-superuser `edulims` role: the Vitest global setup
   # creates and migrates a run database beside `edulims_test`, and every test
   # runs in a transaction that is rolled back.
@@ -206,7 +206,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
+        image: postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
         # The image's default bootstrap superuser `postgres`; the tests never
         # connect as it.
         env:
@@ -276,7 +276,7 @@ jobs:
       - run: bash scripts/checks/no-devtools.sh
 
   # The browser journeys: Playwright with the axe accessibility scan, against
-  # the app on a PostgreSQL 18 service container, as the non-superuser
+  # the app on a PostgreSQL 19 service container, as the non-superuser
   # `edulims` role of the test lane. playwright.config.ts runs
   # `pnpm db:reset` (empty, migrate from empty, seed) before the app starts.
   # Sign-in uses the development login, so no Entra ID tenant is reached.
@@ -290,7 +290,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
+        image: postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
         # The image's default bootstrap superuser `postgres`; the tests never
         # connect as it.
         env:
@@ -760,7 +760,7 @@ jobs:
       # with no cache. .dockerignore keeps the local .output out of the
       # context, so the image copies only the staged dist/.output.
       - if: matrix.output == 'dist'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false

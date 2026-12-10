@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DEV_USERS } from "../../demo-accounts.ts";
 import {
   DEV_SIMULATION_ACCOUNTS,
+  DEV_SIMULATION_NAMES,
   DEV_WAITING_ADDRESSES,
   type DevSimulationUsers,
   devRoster,
@@ -33,20 +34,46 @@ describe("planDevAccountSimulations", () => {
     for (const email of Object.values(DEV_SIMULATION_ACCOUNTS)) expect(emails).toContain(email);
   });
 
-  it("gives every lab six students, Test Student in Lab Aurora (S10)", () => {
+  it("gives every lab six students, Test Student in Lab Aurora and Lab Polaris (S10)", () => {
     const labs = plan().simulations.flatMap((simulation) => simulation.labs);
     expect(labs.map((lab) => [lab.name, lab.members.length])).toEqual([
       ["Lab Aurora", DEMO_LAB_SIZE],
       ["Lab Borealis", DEMO_LAB_SIZE],
       ["Lab Zenith", DEMO_LAB_SIZE],
+      ["Lab Polaris", DEMO_LAB_SIZE],
+      ["Lab Vega", DEMO_LAB_SIZE],
     ]);
     expect(labs[0]?.members[0]).toBe("u-student");
+    expect(labs[3]?.members[0]).toBe("u-student");
   });
 
-  it("lets the teacher create the demo simulation and the coordinator teach it too (D10)", () => {
-    const [demo, coordinator] = plan().simulations;
-    expect(demo?.teachers).toEqual(["u-teacher", "u-coordinator"]);
-    expect(coordinator?.teachers).toEqual(["u-coordinator", "u-teacher"]);
+  it("plans one simulation in each state, with the times the state needs (D10, #383)", () => {
+    const [running, prepared, finished] = plan().simulations;
+    expect([running?.name, prepared?.name, finished?.name]).toEqual([
+      DEV_SIMULATION_NAMES.running,
+      DEV_SIMULATION_NAMES.prepared,
+      DEV_SIMULATION_NAMES.finished,
+    ]);
+    expect(running).toMatchObject({ state: "running", finishedAt: null });
+    expect(running?.startedAt).toEqual(new Date(NOW.getTime() - 3 * 3_600_000));
+    expect(prepared).toMatchObject({ state: "prepared", startedAt: null, finishedAt: null });
+    expect(finished?.state).toBe("finished");
+    const started = finished?.startedAt?.getTime() ?? Number.NaN;
+    expect(finished?.finishedAt?.getTime()).toBeGreaterThan(started);
+    expect(started).toBeGreaterThan(finished?.createdAt.getTime() ?? Number.NaN);
+  });
+
+  it("puts each student in one simulation that is not finished (#379)", () => {
+    const active = plan().simulations.filter((simulation) => simulation.state !== "finished");
+    const students = active.flatMap((s) => s.labs.flatMap((lab) => lab.members));
+    expect(new Set(students).size).toBe(students.length);
+  });
+
+  it("lets Test Teacher teach the running and the prepared one, the prepared one alone (D10, #339)", () => {
+    const [running, prepared, finished] = plan().simulations;
+    expect(running?.teachers).toEqual(["u-teacher", "u-coordinator"]);
+    expect(prepared?.teachers).toEqual(["u-teacher"]);
+    expect(finished?.teachers).toEqual(["u-coordinator", "u-teacher"]);
   });
 
   it("lets two addresses no other seed uses wait in Lab Borealis", () => {
@@ -74,7 +101,7 @@ describe("planDevAccountSimulations", () => {
     const text = JSON.stringify(plan().activity);
     expect(text).not.toContain("@");
     expect(plan().activity.filter((event) => event.action === "lab_member_joined")).toHaveLength(
-      18,
+      30,
     );
   });
 });

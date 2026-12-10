@@ -105,7 +105,7 @@ people. Fixtures are synthetic, so they can be committed.
 - Pure core logic (the dashboard measures, the tolerance warning, the Gen5
   parser) is written as plain
   functions without I/O, so it tests without a database.
-- Database tests run against a real PostgreSQL 18, each in a transaction
+- Database tests run against a real PostgreSQL 19, each in a transaction
   rolled back after the case: `createTestDb()` (`src/server/db/test-db.ts`)
   in the test, `destroy()` in `afterEach`. The database is the run's own
   `edulims_test_<run id>`, which the Vitest global setup creates next to

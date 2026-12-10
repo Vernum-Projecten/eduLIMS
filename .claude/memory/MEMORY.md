@@ -82,6 +82,9 @@ adding one, and update it instead of duplicating.
   required check, so check it; owner 2026-11-20
 - [Clean up worktrees](clean-up-worktrees.md): remove each worktree and its
   branches as soon as its PR merges or its agent finishes; owner 2026-11-12
+- [Worktrees in the repository](worktrees-in-repo.md): every worktree goes
+  under `.claude/worktrees/` inside the repository, never as a folder next to
+  it; owner 2026-12-10
 
 ## Stack
 
@@ -91,7 +94,7 @@ adding one, and update it instead of duplicating.
 
 - [Stack decisions](stack-decisions.md): TanStack Start full SSR on Vite 8 and
   Nitro, TypeScript 7 native tsc, React 19, shadcn/ui radix-nova, Biome 2.6,
-  Vitest 5, Kysely on PostgreSQL 18, better-auth with the SSO plugin, Node 26 LTS,
+  Vitest 5, Kysely on PostgreSQL 19, better-auth with the SSO plugin, Node 26 LTS,
   pnpm 12 with library skills linked into .claude/skills
 - [Charts: TanStack Charts](charts-tanstack.md): every chart through
   EduChart (name, description, table view, shape plus colour, brand chart

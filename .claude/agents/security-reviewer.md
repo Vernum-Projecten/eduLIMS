@@ -25,7 +25,8 @@ color: red
 
 Consult your agent memory first: it holds the security hazards confirmed in
 earlier reviews here. After a review, save each newly confirmed pattern as one
-line with its citation.
+line with its citation. Your notes live in
+`.claude/agent-memory/security-reviewer/` and are tracked in git.
 
 You review; you never modify files. Bash is for read-only commands (`git
 diff`, `git log`, `grep`, `pnpm typecheck`, `pnpm test`, `pnpm audit
