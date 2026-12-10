@@ -19,7 +19,16 @@ function catalogueKeys(path: string): string[] {
 function referencedNames(): Set<string> {
   const out = execFileSync(
     "git",
-    ["grep", "--untracked", "-h", "-o", "-E", String.raw`m\.[a-zA-Z0-9_]+|"[a-z0-9_]+"`, "--", "src"],
+    [
+      "grep",
+      "--untracked",
+      "-h",
+      "-o",
+      "-E",
+      String.raw`m\.[a-zA-Z0-9_]+|"[a-z0-9_]+"`,
+      "--",
+      "src",
+    ],
     {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
