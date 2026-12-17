@@ -59,7 +59,6 @@ describe("createTest (D9)", () => {
       material: "blood",
       source: "afinion",
       afinion_analyte: "CRP",
-      epoch_calculated_by: null,
       created_by: ctx.actor.id,
       updated_at: NOW,
       retired_at: null,
@@ -78,13 +77,12 @@ describe("createTest (D9)", () => {
     ]);
   });
 
-  it("stores who calculates an Epoch 2 concentration, and nothing of an analyte (D9, S4)", async () => {
+  it("stores an Epoch 2 test with nothing of an analyte (D9, S4)", async () => {
     const ctx = await admin();
     const id = await created(ctx, GLUCOSE);
     expect(await stored(ctx.db, id)).toMatchObject({
       source: "epoch_upload",
       afinion_analyte: null,
-      epoch_calculated_by: "team",
     });
   });
 
@@ -99,7 +97,6 @@ describe("createTest (D9)", () => {
     expect(await stored(ctx.db, id)).toMatchObject({
       source: "manual",
       afinion_analyte: null,
-      epoch_calculated_by: null,
     });
   });
 
@@ -138,16 +135,11 @@ describe("updateTest (D9)", () => {
     const other = await admin("other-admin", ["admin"], LATER);
     const result = await updateTest(other, {
       testId: id,
-      test: {
-        ...GLUCOSE,
-        material: "serum",
-        source: { kind: "epoch_upload", calculatedBy: "edulims" },
-      },
+      test: { ...GLUCOSE, material: "serum" },
     });
     expect(result).toEqual({ ok: true, testId: id });
     expect(await stored(owner.db, id)).toMatchObject({
       material: "serum",
-      epoch_calculated_by: "edulims",
       created_by: owner.actor.id,
       updated_at: LATER,
     });
@@ -159,17 +151,17 @@ describe("updateTest (D9)", () => {
       target_id: id,
       outcome: "success",
       reason_code: null,
-      metadata: { fields: ["material", "calculated_by"] },
+      metadata: { fields: ["material"] },
     });
   });
 
   it("drops the setting of the old source when the source changes", async () => {
     const ctx = await admin();
-    const id = await created(ctx, GLUCOSE);
-    await updateTest(ctx, { testId: id, test: { ...GLUCOSE, source: { kind: "manual" } } });
+    const id = await created(ctx);
+    await updateTest(ctx, { testId: id, test: { ...CRP, source: { kind: "manual" } } });
     expect(await stored(ctx.db, id)).toMatchObject({
       source: "manual",
-      epoch_calculated_by: null,
+      afinion_analyte: null,
     });
   });
 
@@ -327,15 +319,6 @@ describe("the database holds the catalogue's rules (D9)", () => {
   it("refuses an analyte on a test of another source", async () => {
     await expect(insert({ afinion_analyte: "CRP" })).rejects.toThrow(
       /catalogue_tests_afinion_analyte/,
-    );
-  });
-
-  it("refuses an Epoch 2 test without its calculator, and a calculator elsewhere", async () => {
-    await expect(insert({ source: "epoch_upload" })).rejects.toThrow(
-      /catalogue_tests_epoch_calculated_by/,
-    );
-    await expect(insert({ epoch_calculated_by: "team" })).rejects.toThrow(
-      /catalogue_tests_epoch_calculated_by/,
     );
   });
 

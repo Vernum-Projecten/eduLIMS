@@ -24,19 +24,25 @@ export const UPLOAD_WELL_MAX = 3;
 /** The longest lab number a link may send: the analyser's patient ID field (S5, #372). */
 export const UPLOAD_LAB_NUMBER_MAX = 16;
 
-/** The longest result value a team may send as text, before it is parsed as a decimal. */
-export const UPLOAD_VALUE_MAX = 32;
+/** The longest concentration of a standard a team may send as text, before it is parsed. */
+export const UPLOAD_CONCENTRATION_MAX = 32;
+
+/** What the team marks a well as on the plate (S4, #278). */
+export const WELL_ROLES = ["blank", "standard", "sample"] as const;
+export type WellRole = (typeof WELL_ROLES)[number];
 
 /**
- * Why one entered result of a linked plate is refused (S4, D9); each names the result by its
- * index in the list the team sent.
+ * Why the calculation of a marked plate is refused (S4, #278): a test that is no Epoch 2 upload
+ * test, a sample whose request lacks the test, no sample, no blank, fewer than two different
+ * standard concentrations, or standards that all read the same.
  */
-export const UPLOAD_RESULT_REFUSALS = [
-  "result_duplicate",
-  "sample_not_linked",
-  "test_not_requested",
-  "not_upload_test",
-  "calculated_by_edulims",
-  "value_invalid",
-] as const;
-export type UploadResultRefusalCode = (typeof UPLOAD_RESULT_REFUSALS)[number];
+export type UploadCalibrationRefusal =
+  | { readonly code: "test_not_upload" }
+  | { readonly code: "test_not_requested"; readonly labNumber: string }
+  | { readonly code: "no_samples" }
+  | { readonly code: "no_blank" }
+  | { readonly code: "too_few_standards" }
+  | { readonly code: "flat_line" };
+
+/** The code of an {@link UploadCalibrationRefusal}. */
+export type UploadCalibrationRefusalCode = UploadCalibrationRefusal["code"];

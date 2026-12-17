@@ -13,7 +13,7 @@ async function run(...args: string[]) {
 }
 
 describe("runCli", () => {
-  it("offers migrate, prune, admin, idp, scim and results", () => {
+  it("offers migrate, prune, admin, idp, scim, results and afinion", () => {
     expect(Object.keys(CLI_COMMANDS)).toEqual([
       "migrate",
       "prune",
@@ -21,6 +21,7 @@ describe("runCli", () => {
       "idp",
       "scim",
       "results",
+      "afinion",
     ]);
   });
 

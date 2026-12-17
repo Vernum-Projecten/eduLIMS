@@ -39,7 +39,6 @@ const FORM: CreateTestInput = {
   material: "plasma",
   source: "epoch_upload",
   analyte: "",
-  calculatedBy: "team",
 };
 
 const LISTS = [catalogueKeys.list({}), catalogueKeys.list({ status: ["retired"] })]

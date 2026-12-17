@@ -5,7 +5,7 @@ import type { Kysely } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DB } from "../schema.gen.ts";
 import { createTestDb } from "../test-db.ts";
-import { DEMO_ANALYSERS, seedDemoAnalysers } from "./analysers.ts";
+import { AFINION_DEMO_LINK, DEMO_ANALYSERS, seedDemoAnalysers } from "./analysers.ts";
 
 // NOTE: #159 keeps tests/ out of src/; this is readerSerialNumber of defaultSpec in the Gen5 fixtures.
 const FIXTURE_READER = "EX000001";
@@ -36,6 +36,20 @@ describe("seedDemoAnalysers (B3, #35)", () => {
       { model: "BioTek Epoch 2", route: "excel_upload", status: "in_use" },
       { model: "BioTek Epoch 2", route: "excel_upload", status: "in_use" },
     ]);
+  });
+
+  it("stores the direct demo link's settings in the Afinion 2's notes", async () => {
+    db = await createTestDb();
+    await seedDemoAnalysers(db);
+    const afinion = await db
+      .selectFrom("analysers")
+      .select("notes")
+      .where("route", "=", "hl7_ferrobridge")
+      .executeTakeFirstOrThrow();
+    expect(afinion.notes).toContain(`analyser IP ${AFINION_DEMO_LINK.analyserAddress}`);
+    expect(afinion.notes).toContain(
+      `server IP ${AFINION_DEMO_LINK.hostAddress}, port ${AFINION_DEMO_LINK.mllpPort}`,
+    );
   });
 
   it("uses invented serial numbers only: a DEMO serial or the invented Gen5 fixture reader", () => {

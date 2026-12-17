@@ -4,7 +4,8 @@
 // The check of a parsed Gen5 plate and of the team's link from each well to a sample, before any
 // value is used (S4, S10, R-06; #155). The export holds no sample number, so the team says which
 // well holds which sample, by the sample's lab number. A pure function: the caller loads the
-// lab's samples in its own transaction and passes them in.
+// lab's samples in its own transaction and passes them in. The team also marks the blanks and the
+// standards the concentration is calculated from (#278).
 import "@tanstack/react-start/server-only";
 import {
   DECIMAL_FRACTION_DIGITS,
@@ -28,11 +29,14 @@ export interface LabSample {
   readonly sampleNumber: string;
 }
 
-/** One link the team made: the well position as it was sent, and the lab number of a sample. */
-export interface WellLinkInput {
-  readonly well: string;
-  readonly labNumber: string;
-}
+/**
+ * One well the team marked, with the position as it was sent (#278): a blank, a standard with the
+ * concentration as typed, or a sample by its lab number.
+ */
+export type WellLinkInput =
+  | { readonly well: string; readonly role: "blank" }
+  | { readonly well: string; readonly role: "standard"; readonly concentration: string }
+  | { readonly well: string; readonly role: "sample"; readonly labNumber: string };
 
 /**
  * Why a plate or a link is refused. Each names the well it is about, so a message can name it
@@ -48,7 +52,9 @@ export type PlateLinkRefusal =
   | { readonly code: "link_duplicate"; readonly well: WellId }
   | { readonly code: "lab_number_missing"; readonly well: WellId }
   | { readonly code: "lab_number_invalid"; readonly well: WellId }
-  | { readonly code: "sample_unknown"; readonly well: WellId };
+  | { readonly code: "sample_unknown"; readonly well: WellId }
+  | { readonly code: "concentration_invalid"; readonly well: WellId }
+  | { readonly code: "well_overflow"; readonly well: WellId };
 
 /** The code of a {@link PlateLinkRefusal}. */
 export type PlateLinkRefusalCode = PlateLinkRefusal["code"];
@@ -60,14 +66,23 @@ export interface LinkedSample {
   readonly sampleNumber: string;
 }
 
-/** One well of a checked plate: its absorbance as an exact decimal, and its sample if linked. */
+/** What a checked well was marked as: a blank, a standard and its concentration, or a sample. */
+export type WellMark =
+  | { readonly role: "blank" }
+  | { readonly role: "standard"; readonly concentration: string }
+  | { readonly role: "sample"; readonly sample: LinkedSample };
+
+/** One well of a checked plate: its absorbance as an exact decimal, and its mark if any. */
 export interface CheckedWell {
   readonly well: WellId;
   readonly row: PlateRow;
   readonly column: PlateColumn;
-  /** A canonical decimal of at most 9 digits before the point and 6 after (`parseDecimal`). */
-  readonly absorbance: string;
-  readonly sample: LinkedSample | null;
+  /**
+   * A canonical decimal of at most 9 digits before the point and 6 after (`parseDecimal`), or
+   * `null` for an overflow, which holds no value and so is never linked (W8).
+   */
+  readonly absorbance: string | null;
+  readonly mark: WellMark | null;
 }
 
 /** The result of {@link checkPlateLinks}: the 96 checked wells, or every refusal at once. */
@@ -103,12 +118,16 @@ function isWellId(value: string): value is WellId {
 
 /** Returns the absorbance of each well as an exact decimal, and the wells whose value is not one. */
 function checkValues(plate: Pick<Gen5Plate, "wells">): {
-  readonly values: ReadonlyMap<WellId, string>;
+  readonly values: ReadonlyMap<WellId, string | null>;
   readonly refusals: readonly PlateLinkRefusal[];
 } {
-  const values = new Map<WellId, string>();
+  const values = new Map<WellId, string | null>();
   const refusals: PlateLinkRefusal[] = [];
   for (const { well, absorbance } of plate.wells) {
+    if (absorbance === null) {
+      values.set(well, null);
+      continue;
+    }
     // NOTE: the bounds of `checkTolerance` (S15; maintainer on #372); refused, never rounded.
     const parts = PLAIN_DECIMAL.exec(absorbance.text);
     const whole = (parts?.[1] ?? "").replace(/^0+(?=\d)/, "");
@@ -125,22 +144,65 @@ function checkValues(plate: Pick<Gen5Plate, "wells">): {
   return { values, refusals };
 }
 
-/** Returns the sample of each linked well, and the refusals of the links in the order sent. */
+/** Returns the mark of a sample well by its lab number, or why it is refused. */
+function sampleMark(
+  well: WellId,
+  labNumber: string,
+  byLabNumber: ReadonlyMap<string, LabSample>,
+): WellMark | PlateLinkRefusal {
+  if (labNumber.trim() === "") return { code: "lab_number_missing", well };
+  if (!isLabNumber(labNumber)) return { code: "lab_number_invalid", well };
+  const sample = byLabNumber.get(labNumber);
+  if (sample === undefined) return { code: "sample_unknown", well };
+  return {
+    role: "sample",
+    sample: { id: sample.id, labNumber: sample.labNumber, sampleNumber: sample.sampleNumber },
+  };
+}
+
+/** Returns the mark of one well, or why it is refused. */
+function markOf(
+  well: WellId,
+  link: WellLinkInput,
+  byLabNumber: ReadonlyMap<string, LabSample>,
+): WellMark | PlateLinkRefusal {
+  switch (link.role) {
+    case "blank":
+      return { role: "blank" };
+    case "standard": {
+      const concentration = parseDecimal(link.concentration);
+      // NOTE: #278; a concentration is a decimal of zero or more within the database's bounds.
+      if (concentration === null || concentration.startsWith("-")) {
+        return { code: "concentration_invalid", well };
+      }
+      return { role: "standard", concentration };
+    }
+    case "sample":
+      return sampleMark(well, link.labNumber, byLabNumber);
+    default: {
+      const unknown: never = link;
+      throw new RangeError(`unknown well role: ${String(unknown)}`);
+    }
+  }
+}
+
+/** Returns the mark of each marked well, and the refusals of the marks in the order sent. */
 function checkLinks(
   links: readonly WellLinkInput[],
   byLabNumber: ReadonlyMap<string, LabSample>,
 ): {
-  readonly linked: ReadonlyMap<WellId, LinkedSample>;
+  readonly linked: ReadonlyMap<WellId, WellMark>;
   readonly refusals: readonly PlateLinkRefusal[];
 } {
-  const linked = new Map<WellId, LinkedSample>();
+  const linked = new Map<WellId, WellMark>();
   const counts = new Map<WellId, number>();
   for (const { well } of links) {
     if (isWellId(well)) counts.set(well, (counts.get(well) ?? 0) + 1);
   }
   const refusals: PlateLinkRefusal[] = [];
   const reported = new Set<WellId>();
-  links.forEach(({ well, labNumber }, index) => {
+  links.forEach((link, index) => {
+    const { well } = link;
     if (!isWellId(well)) {
       refusals.push({ code: "well_outside_plate", position: boundText(well), index });
       return;
@@ -150,41 +212,29 @@ function checkLinks(
       reported.add(well);
       return;
     }
-    if (labNumber.trim() === "") {
-      refusals.push({ code: "lab_number_missing", well });
-      return;
-    }
-    if (!isLabNumber(labNumber)) {
-      refusals.push({ code: "lab_number_invalid", well });
-      return;
-    }
-    const sample = byLabNumber.get(labNumber);
-    if (sample === undefined) {
-      refusals.push({ code: "sample_unknown", well });
-      return;
-    }
-    linked.set(well, {
-      id: sample.id,
-      labNumber: sample.labNumber,
-      sampleNumber: sample.sampleNumber,
-    });
+    const mark = markOf(well, link, byLabNumber);
+    if ("code" in mark) refusals.push(mark);
+    else linked.set(well, mark);
   });
   return { linked, refusals };
 }
 
 /**
- * Checks a parsed Gen5 plate and the team's links from wells to samples for one lab (S4, R-06).
+ * Checks a parsed Gen5 plate and the team's marks of its wells for one lab (S4, R-06, #278).
  *
  * The plate holds one value for each of the 96 wells (its type, `PlateWells`, guarantees it), and
- * each must be an exact decimal of at most 9 digits before the point and 6 after. A link names a well from A1 to H12, at most once, and a
- * sample by its lab number; it matches only a sample of `labId` (S10), so a sample number shared
- * with another lab never matches. Several wells may hold one sample (replicates, #278), and a
- * well without a link stays unlinked. Every refusal is returned together: the plate's in reading
- * order, then the links' in the order sent.
+ * each must be an exact decimal of at most 9 digits before the point and 6 after. A mark names a
+ * well from A1 to H12, at most once, as a blank, a standard with a concentration of zero or more
+ * (`concentration_invalid` otherwise), or a sample by its lab number; a lab number matches only a
+ * sample of `labId` (S10), so a sample number shared with another lab never matches. Several
+ * wells may hold one sample or one standard (replicates), and an unmarked well stays unused.
+ * Every refusal is returned together: the plate's in reading order, then the marks' in the order
+ * sent.
  *
- * A list of more than {@link MAX_LINKS} links is refused with `links_too_many` alone, before
+ * A list of more than {@link MAX_LINKS} marks is refused with `links_too_many` alone, before
  * anything else is read. A value over the size bounds is `value_out_of_bounds`; one within them
- * with more than 6 decimals is `value_too_precise`.
+ * with more than 6 decimals is `value_too_precise`. A well Gen5 marked as an overflow has no value
+ * and may not be marked (`well_overflow`, W8).
  *
  * @throws ForeignSampleError when `samples` holds a sample of another lab.
  * @throws DuplicateLabNumberError when two of `samples` share a lab number.
@@ -213,14 +263,18 @@ export function checkPlateLinks(input: {
   }
   const plate = checkValues(input.plate);
   const links = checkLinks(input.links, byLabNumber);
-  const [first, ...rest] = [...plate.refusals, ...links.refusals];
+  // NOTE: W8; an overflow holds no number, so it never becomes a measurement.
+  const overflowLinks: PlateLinkRefusal[] = [...links.linked.keys()]
+    .filter((well) => plate.values.get(well) === null)
+    .map((well) => ({ code: "well_overflow", well }));
+  const [first, ...rest] = [...plate.refusals, ...links.refusals, ...overflowLinks];
   if (first !== undefined) return { ok: false, refusals: [first, ...rest] };
   return {
     ok: true,
     wells: input.plate.wells.map(({ well, row, column }) => {
       const absorbance = plate.values.get(well);
       if (absorbance === undefined) throw new RangeError(`no checked value for ${well}`);
-      return { well, row, column, absorbance, sample: links.linked.get(well) ?? null };
+      return { well, row, column, absorbance, mark: links.linked.get(well) ?? null };
     }),
   };
 }

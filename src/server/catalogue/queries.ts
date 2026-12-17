@@ -9,7 +9,6 @@ import { type Expression, type ExpressionBuilder, type Kysely, type SqlBool, sql
 import {
   type CatalogueTestId,
   parseCatalogueTestId,
-  parseEpochCalculator,
   parseTestSourceKind,
   TEST_SOURCES,
   TEST_STATUSES,
@@ -118,7 +117,6 @@ export interface StoredTest {
   material: string;
   source: string;
   afinion_analyte: string | null;
-  epoch_calculated_by: string | null;
   updated_at: Date;
   retired_at: Date | null;
 }
@@ -131,7 +129,6 @@ export const STORED_TEST_COLUMNS = [
   "catalogue_tests.material",
   "catalogue_tests.source",
   "catalogue_tests.afinion_analyte",
-  "catalogue_tests.epoch_calculated_by",
   "catalogue_tests.updated_at",
   "catalogue_tests.retired_at",
 ] as const;
@@ -146,8 +143,7 @@ export function storedSource(row: StoredTest): TestSource {
   if (kind === "afinion" && row.afinion_analyte !== null) {
     return { kind, analyte: row.afinion_analyte };
   }
-  const calculatedBy = parseEpochCalculator(row.epoch_calculated_by);
-  if (kind === "epoch_upload" && calculatedBy) return { kind, calculatedBy };
+  if (kind === "epoch_upload") return { kind };
   if (kind === "manual") return { kind };
   throw new CatalogueTestRowInvalidError(`catalogue test ${row.id} is invalid`);
 }

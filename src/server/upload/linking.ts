@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: Ruben Talstra
 // SPDX-License-Identifier: Apache-2.0
 
-// Linking the wells of a stored upload to the lab's samples, with the results the team entered
-// (S4, S10, S14, D9, #156). Every link and result is checked first, then the links, the
-// measurements and the activity-log row are written in one transaction, or nothing is.
+// Linking a stored upload (S4, S10, S14, #278): the team names the test the plate measures and
+// marks its blanks, standards and samples; eduLIMS calculates each sample's concentration from
+// those marks. The checks run first, then the marks, the test, the measurements and the
+// activity-log row are written in one transaction, or nothing is.
 import "@tanstack/react-start/server-only";
 import { type Kysely, sql, type Transaction } from "kysely";
-import { parseDecimal } from "../../lib/decimal.ts";
 import { parseRequestId, parseSampleId } from "../../lib/lab-records.ts";
-import { plateWells, type WellId } from "../../lib/plate.ts";
+import { plateWells } from "../../lib/plate.ts";
 import { parseLabId } from "../../lib/simulations.ts";
-import { parseUploadId, type UploadId, type UploadResultRefusalCode } from "../../lib/uploads.ts";
+import { parseUploadId, type UploadId } from "../../lib/uploads.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { DB } from "../db/schema.gen.ts";
 import { assertStudent, logRecordsProbe } from "../lab-records/access.ts";
@@ -21,6 +21,7 @@ import {
   findWorkingStudentLab,
   type StudentLab,
 } from "../simulations/student-access.ts";
+import { checkCalibration } from "./calibration-check.ts";
 import { toPlateWells } from "./gen5-layout.ts";
 import {
   type CheckedWell,
@@ -37,23 +38,15 @@ import {
   refusedUpload,
   type UploadActor,
   type UploadOutcome,
-  type UploadResultRefusal,
   type UploadView,
 } from "./uploads.ts";
 
-/** One result the team entered for a linked sample and a requested test. */
-export interface EnteredResult {
-  readonly labNumber: string;
-  readonly testId: string;
-  readonly value: string;
-}
-
-/** What a student sends to link one upload: the wells' samples and the team's results. */
+/** What a student sends to link one upload: the plate's test and the wells the team marked. */
 export interface LinkRequest {
   readonly labId: string;
   readonly uploadId: string;
-  readonly links: readonly WellLinkInput[];
-  readonly results: readonly EnteredResult[];
+  readonly testId: string;
+  readonly wells: readonly WellLinkInput[];
 }
 
 /**
@@ -63,13 +56,6 @@ export interface LinkRequest {
 export class UploadIntegrityError extends Error {
   override readonly name = "UploadIntegrityError";
   readonly kind = "upload_integrity";
-}
-
-/** A result that passed every check, ready to become a measurement. */
-interface CheckedResult {
-  readonly sample: OwnSample;
-  readonly testId: string;
-  readonly value: string;
 }
 
 /**
@@ -121,130 +107,81 @@ async function ownSamples(
 async function storedPlate(trx: Transaction<DB>, lab: StudentLab, uploadId: UploadId) {
   const rows = await trx
     .selectFrom("upload_wells")
-    .select(["well", sql<string>`absorbance::text`.as("absorbance")])
+    .select(["well", sql<string | null>`absorbance::text`.as("absorbance")])
     .where("upload_id", "=", uploadId)
     .where("lab_id", "=", lab.labId)
     .execute();
   const byWell = new Map(rows.map((row) => [row.well, row.absorbance]));
   const wells = toPlateWells(
     plateWells().map(({ well, row, column }) => {
-      const text = byWell.get(well) ?? "";
-      return { well, row, column, absorbance: { text, value: Number(text) } };
+      const text = byWell.get(well);
+      if (text === undefined) throw new Error("a stored upload lacks a well");
+      return {
+        well,
+        row,
+        column,
+        absorbance: text === null ? null : { text, value: Number(text) },
+      };
     }),
   );
   if (wells === undefined) throw new Error("a stored upload is not a full plate");
   return { wells };
 }
 
-/**
- * Returns why one entered result is refused, in this order, or `null` when it may become a
- * measurement: a second result for one sample and test, a sample no well holds, a test its
- * request lacks, a test from another source, a test eduLIMS calculates, a value that is no
- * decimal within the bounds.
- */
-function judgeResult(result: {
-  readonly duplicate: boolean;
-  readonly sample: OwnSample | undefined;
-  readonly test:
-    | { readonly source: string; readonly epoch_calculated_by: string | null }
-    | undefined;
-  readonly value: string | null;
-}): UploadResultRefusalCode | null {
-  if (result.duplicate) return "result_duplicate";
-  if (result.sample === undefined) return "sample_not_linked";
-  if (result.test === undefined) return "test_not_requested";
-  if (result.test.source !== "epoch_upload") return "not_upload_test";
-  // TODO(#278): for a test eduLIMS calculates, the concentration comes from the standards and
-  // blanks the team marked on the plate; until then such a test takes no entered result.
-  if (result.test.epoch_calculated_by !== "team") return "calculated_by_edulims";
-  if (result.value === null) return "value_invalid";
-  return null;
-}
-
-/**
- * Checks the results the team entered against the linked wells and the requests of their
- * samples (S4, D9), and returns every refusal by index, or the checked results.
- */
-async function checkResults(
-  trx: Transaction<DB>,
-  results: readonly EnteredResult[],
-  wells: readonly CheckedWell[],
-  samples: readonly OwnSample[],
-): Promise<
-  | { readonly ok: true; readonly results: readonly CheckedResult[] }
-  | { readonly ok: false; readonly refusals: readonly UploadResultRefusal[] }
-> {
-  const linked = new Map<string, OwnSample>();
-  const byId = new Map(samples.map((sample) => [sample.id, sample]));
-  for (const { sample } of wells) {
-    const own = sample === null ? undefined : byId.get(sample.id);
-    if (own !== undefined) linked.set(own.labNumber, own);
-  }
-  const requestIds = [...new Set([...linked.values()].map((sample) => sample.requestId))];
-  const requested =
-    requestIds.length === 0
-      ? []
-      : await trx
-          .selectFrom("request_tests")
-          .innerJoin("catalogue_tests", "catalogue_tests.id", "request_tests.test_id")
-          .select([
-            "request_tests.request_id",
-            "request_tests.test_id",
-            "catalogue_tests.source",
-            "catalogue_tests.epoch_calculated_by",
-          ])
-          .where("request_tests.request_id", "in", requestIds)
-          .execute();
-  const tests = new Map(requested.map((row) => [`${row.request_id} ${row.test_id}`, row]));
-  const seen = new Set<string>();
-  const refusals: UploadResultRefusal[] = [];
-  const checked: CheckedResult[] = [];
-  results.forEach((result, index) => {
-    const key = `${result.labNumber} ${result.testId}`;
-    const sample = linked.get(result.labNumber);
-    const value = parseDecimal(result.value);
-    const code = judgeResult({
-      duplicate: seen.has(key),
-      sample,
-      test: sample && tests.get(`${sample.requestId} ${result.testId}`),
-      value,
-    });
-    seen.add(key);
-    if (code !== null) refusals.push({ code, index });
-    else if (sample !== undefined && value !== null) {
-      checked.push({ sample, testId: result.testId, value });
+/** Returns the key that groups the wells one update writes: their role and its value. */
+function markKey(well: CheckedWell): string | null {
+  switch (well.mark?.role) {
+    case undefined:
+      return null;
+    case "blank":
+      return "blank";
+    case "standard":
+      return `standard ${well.mark.concentration}`;
+    case "sample":
+      return `sample ${well.mark.sample.id}`;
+    default: {
+      const unknown: never = well.mark;
+      throw new RangeError(`unknown well role: ${String(unknown)}`);
     }
-  });
-  const [first, ...rest] = refusals;
-  return first === undefined
-    ? { ok: true, results: checked }
-    : { ok: false, refusals: [first, ...rest] };
+  }
 }
 
-/** Writes the wells' samples, grouped by sample, then marks the upload linked. */
-async function storeLinks(
+/** Writes the wells' marks, one update per role and value, then links the upload with its test. */
+async function storeMarks(
   trx: Transaction<DB>,
   actorId: string,
   lab: StudentLab,
   uploadId: UploadId,
+  testId: string,
   wells: readonly CheckedWell[],
 ): Promise<void> {
-  const bySample = new Map<string, WellId[]>();
-  for (const { well, sample } of wells) {
-    if (sample !== null) bySample.set(sample.id, [...(bySample.get(sample.id) ?? []), well]);
+  const groups = new Map<string, CheckedWell[]>();
+  for (const well of wells) {
+    const key = markKey(well);
+    if (key !== null) groups.set(key, [...(groups.get(key) ?? []), well]);
   }
-  for (const [sampleId, sampleWells] of bySample) {
+  for (const group of groups.values()) {
+    const mark = group[0]?.mark;
+    if (mark === undefined || mark === null) continue;
     await trx
       .updateTable("upload_wells")
-      .set({ sample_id: sampleId })
+      .set({
+        role: mark.role,
+        concentration: mark.role === "standard" ? mark.concentration : null,
+        sample_id: mark.role === "sample" ? mark.sample.id : null,
+      })
       .where("upload_id", "=", uploadId)
       .where("lab_id", "=", lab.labId)
-      .where("well", "in", sampleWells)
+      .where(
+        "well",
+        "in",
+        group.map(({ well }) => well),
+      )
       .execute();
   }
   await trx
     .updateTable("uploads")
-    .set({ linked_at: sql`now()`, linked_by: actorId })
+    .set({ linked_at: sql`now()`, linked_by: actorId, test_id: testId })
     .where("id", "=", uploadId)
     .where("lab_id", "=", lab.labId)
     .execute();
@@ -264,15 +201,17 @@ function integrityFailure(actorId: string, lab: StudentLab, error: Error): Uploa
 }
 
 /**
- * Links the wells of one upload of the student's own lab to its samples and turns each result
- * the team entered into a measurement of source `epoch_upload` (S4, S14, D9), in one transaction
- * with an `upload_linked` row. The links of an upload are set once (`already_linked`).
+ * Links one upload of the student's own lab (S4, S14, #278): the wells the team marked as blanks,
+ * standards and samples, and the one test the plate measures. eduLIMS fits the line through the
+ * standards and turns the concentration of each sample inside their range into a measurement of
+ * source `epoch_upload`; a sample outside the range gets none. All in one transaction with an
+ * `upload_linked` row. The marks of an upload are set once (`already_linked`).
  *
- * Refused as a whole, with every item in error: a well or a lab number the plate check refuses
- * (`plate_refused`), or a result for a sample no well holds, a test the sample's request lacks,
- * a test from another source or one eduLIMS calculates, a value that is no decimal, or a second
- * result for one sample and test (`results_refused`). A refusal stores nothing but its
- * `upload_validation_fail` row.
+ * Refused as a whole, with every item in error: a well or a mark the plate check refuses
+ * (`plate_refused`), or a test that is no Epoch 2 upload test, a sample whose request lacks it,
+ * no sample, no blank, fewer than two different standard concentrations, or standards that all
+ * read the same (`calibration_refused`). A refusal stores nothing but its `upload_validation_fail`
+ * row.
  *
  * @throws AuthError 403 without the app role student.
  * @throws UploadIntegrityError when the samples query returns a sample of another lab or a lab
@@ -325,7 +264,7 @@ export async function linkGen5Upload(
       checked = checkPlateLinks({
         labId: lab.labId,
         plate: await storedPlate(trx, lab, uploadId),
-        links: input.links,
+        links: input.wells,
         samples,
       });
     } catch (error) {
@@ -338,27 +277,31 @@ export async function linkGen5Upload(
       await recordUploadRefusal(trx, actor, lab, "plate_refused", uploadId);
       return { ok: false, error: "plate_refused", refusals: checked.refusals };
     }
-    const results = await checkResults(trx, input.results, checked.wells, samples);
-    if (!results.ok) {
-      await recordUploadRefusal(trx, actor, lab, "results_refused", uploadId);
-      return { ok: false, error: "results_refused", refusals: results.refusals };
+    const calculated = await checkCalibration(trx, input.testId, checked.wells, samples);
+    if (!calculated.ok) {
+      await recordUploadRefusal(trx, actor, lab, "calibration_refused", uploadId);
+      return { ok: false, error: "calibration_refused", refusals: calculated.refusals };
     }
-    await storeLinks(trx, actor.id, lab, uploadId, checked.wells);
-    for (const result of results.results) {
-      const stored = await insertMeasurement(trx, {
+    await storeMarks(trx, actor.id, lab, uploadId, input.testId, checked.wells);
+    let stored = 0;
+    for (const { sample, concentration } of calculated.samples) {
+      // NOTE: #278; a sample outside the range of the standards gets no number.
+      if (concentration === null) continue;
+      const measurement = await insertMeasurement(trx, {
         labId: lab.labId,
-        requestId: result.sample.requestId,
-        testId: result.testId,
-        sampleId: result.sample.id,
-        value: result.value,
+        requestId: sample.requestId,
+        testId: input.testId,
+        sampleId: sample.id,
+        value: concentration,
         source: "epoch_upload",
         recordedBy: actor.id,
         auditActor: { type: "user", id: actor.id },
         uploadId,
       });
       // NOTE: every precondition of `insertMeasurement` was checked above under the same locks,
-      // so a refusal here is a defect; throwing rolls the links and the measurements back.
-      if (!stored.ok) throw new Error(`a checked result was refused: ${stored.error}`);
+      // so a refusal here is a defect; throwing rolls the marks and the measurements back.
+      if (!measurement.ok) throw new Error(`a calculated result was refused: ${measurement.error}`);
+      stored += 1;
     }
     await recordAudit(trx, {
       action: "upload_linked",
@@ -368,7 +311,7 @@ export async function linkGen5Upload(
       metadata: {
         simulation_id: lab.simulationId,
         lab_id: lab.labId,
-        count: results.results.length,
+        count: stored,
       },
     });
     return { ok: true, value: await loadUploadView(trx, lab.labId, uploadId) };

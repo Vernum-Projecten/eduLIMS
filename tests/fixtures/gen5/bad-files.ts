@@ -191,7 +191,7 @@ export const BAD_FILES: readonly BadFile[] = [
     fileName: NAME,
     bytes: () =>
       withCells((cells) => {
-        cells.set("N32", "OVRFLW");
+        cells.set("N32", "n/a");
       }),
     firstError: { kind: "well_not_a_number", well: "H12", cell: "N32" },
   },

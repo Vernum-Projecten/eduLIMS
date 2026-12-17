@@ -42,15 +42,10 @@ export interface TestActionContext {
 function sourceColumns(source: TestSource) {
   switch (source.kind) {
     case "afinion":
-      return { source: source.kind, afinion_analyte: source.analyte, epoch_calculated_by: null };
+      return { source: source.kind, afinion_analyte: source.analyte };
     case "epoch_upload":
-      return {
-        source: source.kind,
-        afinion_analyte: null,
-        epoch_calculated_by: source.calculatedBy,
-      };
     case "manual":
-      return { source: source.kind, afinion_analyte: null, epoch_calculated_by: null };
+      return { source: source.kind, afinion_analyte: null };
     default: {
       const unknown: never = source;
       return unknown;
@@ -124,8 +119,8 @@ async function assertAnalyteFree(
 
 /**
  * Refuses a change that the use of the test forbids (D9; maintainer, 2026-11-19): a used test
- * keeps its unit and its source (`in_use`); while a running simulation uses it, its material and
- * who calculates are fixed too (`in_running_simulation`). The name may always change.
+ * keeps its unit and its source (`in_use`); while a running simulation uses it, its material is
+ * fixed too (`in_running_simulation`). The name may always change.
  */
 async function assertChangeAllowed(
   trx: Transaction<DB>,
@@ -135,9 +130,7 @@ async function assertChangeAllowed(
 ): Promise<void> {
   const fixedWhenUsed =
     current.unit !== next.unit || !sameSource(storedSource(current), next.source);
-  const fixedWhenRunning =
-    current.material !== next.material ||
-    current.epoch_calculated_by !== sourceColumns(next.source).epoch_calculated_by;
+  const fixedWhenRunning = current.material !== next.material;
   if (!fixedWhenUsed && !fixedWhenRunning) return;
   const usage = await usageOf(trx, testId);
   if (fixedWhenUsed && usage !== "unused") throw new Refusal("in_use");
@@ -167,7 +160,6 @@ function changedFields(before: StoredTest, after: TestDefinition): string[] {
   if (before.material !== next.material) fields.push("material");
   if (before.source !== next.source) fields.push("source");
   if (before.afinion_analyte !== next.afinion_analyte) fields.push("analyte");
-  if (before.epoch_calculated_by !== next.epoch_calculated_by) fields.push("calculated_by");
   return fields;
 }
 
@@ -214,7 +206,7 @@ export async function createTest(
 /**
  * Changes an active test and logs `test_changed` with the names of the changed settings. A test
  * a simulation uses keeps its unit and its source (D9); while a running simulation uses it, its
- * material and who calculates are fixed as well.
+ * material is fixed as well.
  *
  * @throws AuthError 403 without the app role admin.
  */

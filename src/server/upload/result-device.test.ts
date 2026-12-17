@@ -30,11 +30,11 @@ describe("the device of an Epoch 2 result (#152, #148)", () => {
     const linked = await link(database, w, linkOf(w, uploadId));
     const measurementId = linked.ok ? linked.value.measurements[0]?.measurementId : undefined;
     if (measurementId === undefined) throw new Error("no measurement");
-    const toleranceId = await toleranceFor(database, w.student, w.labId, w.teamTest, "1", "9");
+    const toleranceId = await toleranceFor(database, w.student, w.labId, w.glucoseTest, "1", "9");
     const release = await releaseResult(database, w.student, {
       labId: w.labId,
       requestId: w.epochRequestId,
-      testId: w.teamTest,
+      testId: w.glucoseTest,
       measurementId,
       toleranceId,
     });

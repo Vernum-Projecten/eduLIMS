@@ -101,7 +101,7 @@ cell that holds only formatting counts as empty.
 | A10 | `Reader Serial Number:` | B10, ASCII letters and digits, 1 to 32 characters, or a whole number | reads it as `readerSerialNumber`; the upload then needs an Epoch 2 reader in use with that serial number in the analyser register, or refuses the file `reader_not_registered` (maintainer on #400) |
 | A11 | `Reading Type` | B11 | never reads the value |
 | A13 | `Procedure Details` | | |
-| A14 | `Plate Type` | B14 | requires `96 WELL PLATE` |
+| A14 | `Plate Type` | B14 | requires `96 WELL PLATE` or `96 WELL PLATE (Use plate lid)`, as Gen5 writes it when the protocol uses the lid |
 | A15 | `Eject plate on completion` | | |
 | A16 | `Read` | B16 | requires `Absorbance Endpoint` |
 | | | B17 | requires `Full Plate` |
@@ -144,9 +144,12 @@ trailing zeros are not counted) and a text that is not zero but would read as
 zero, such as `1e-400`. A negative value and zero are numbers; `-0` is read as
 `0`.
 
-A well that is empty, holds text (such as an overflow mark), a formula, an
-error value or a boolean is refused, and so is a value that is not a finite
-number.
+A well that holds `OVRFLW`, the text Gen5 writes when the absorbance is
+above the reader's range, is read as an overflow: the well has no value, the
+upload keeps it, and a link from it to a sample is refused (`well_overflow`),
+because a value that is not a number never becomes a measurement (W8). Any
+other text, an empty well, a formula, an error value or a boolean is
+refused, and so is a value that is not a finite number.
 
 ## What is refused
 

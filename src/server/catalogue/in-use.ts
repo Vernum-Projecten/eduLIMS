@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // How simulations use a test of the catalogue (D9, #266). A used test keeps its unit and its
-// source, and can be retired but not deleted; while a running simulation uses it, its material and
-// who calculates are fixed as well (maintainer, 2026-11-19).
+// source, and can be retired but not deleted; while a running simulation uses it, its material is
+// fixed as well (maintainer, 2026-11-19).
 import "@tanstack/react-start/server-only";
 import { type Kysely, sql } from "kysely";
 import { type CatalogueTestId, parseCatalogueTestId, type TestUsage } from "../../lib/catalogue.ts";

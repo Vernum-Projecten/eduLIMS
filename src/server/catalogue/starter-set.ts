@@ -68,7 +68,6 @@ export async function seedStarterCatalogue(db: Kysely<DB>): Promise<number> {
           material: test.material,
           source: "afinion",
           afinion_analyte: test.analyte,
-          epoch_calculated_by: null,
         })),
       )
       .returning("id")

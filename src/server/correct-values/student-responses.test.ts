@@ -402,7 +402,6 @@ describe("the responses to a student, serialised (D10, Q-SIM-1, R-13)", () => {
         unit: "mmol/L",
         material: "plasma",
         source: "epoch_upload",
-        epoch_calculated_by: "team",
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -428,16 +427,18 @@ describe("the responses to a student, serialised (D10, Q-SIM-1, R-13)", () => {
     });
     if (!stored.ok) throw new Error(stored.error);
     const request = { labId: w.labId, uploadId: stored.value.uploadId };
-    const refused = await linkGen5Upload(database, w.student, {
-      ...request,
-      links: [{ well: "A1", labNumber }],
-      results: [{ labNumber, testId, value: "1.5" }],
-    });
-    expect(refused).toMatchObject({ ok: false, error: "results_refused" });
+    const wells = [
+      { well: "A1", role: "blank" as const },
+      { well: "A5", role: "standard" as const, concentration: "0" },
+      { well: "A8", role: "standard" as const, concentration: "3" },
+      { well: "A6", role: "sample" as const, labNumber },
+    ];
+    const refused = await linkGen5Upload(database, w.student, { ...request, testId, wells });
+    expect(refused).toMatchObject({ ok: false, error: "calibration_refused" });
     const linked = await linkGen5Upload(database, w.student, {
       ...request,
-      links: [{ well: "A1", labNumber }],
-      results: [{ labNumber, testId: epoch.id, value: "1.5" }],
+      testId: epoch.id,
+      wells,
     });
     expect(linked.ok).toBe(true);
     const read = await readGen5Upload(database, w.student, request);

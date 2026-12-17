@@ -38,6 +38,18 @@
   --color-accuracy-yellow-surface: var(--accuracy-yellow-surface);
   --color-accuracy-red: var(--accuracy-red);
   --color-accuracy-red-surface: var(--accuracy-red-surface);
+  --color-plate-heat-1: var(--plate-heat-1);
+  --color-plate-heat-1-foreground: var(--plate-heat-1-foreground);
+  --color-plate-heat-2: var(--plate-heat-2);
+  --color-plate-heat-2-foreground: var(--plate-heat-2-foreground);
+  --color-plate-heat-3: var(--plate-heat-3);
+  --color-plate-heat-3-foreground: var(--plate-heat-3-foreground);
+  --color-plate-heat-4: var(--plate-heat-4);
+  --color-plate-heat-4-foreground: var(--plate-heat-4-foreground);
+  --color-plate-heat-5: var(--plate-heat-5);
+  --color-plate-heat-5-foreground: var(--plate-heat-5-foreground);
+  --color-plate-heat-6: var(--plate-heat-6);
+  --color-plate-heat-6-foreground: var(--plate-heat-6-foreground);
   --color-chart-6: var(--chart-6);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
@@ -114,6 +126,21 @@
   --accuracy-yellow-surface: #fef9c3;
   --accuracy-red: #9f1239;
   --accuracy-red-surface: #ffe4e6;
+  /* The plate's absorbance shading, light to dark blue as Gen5 draws it (S4, #278); the same in
+     light and dark, each with a text colour of 4.5:1 or more on it (brand-contrast.sh). The value
+     is always written in the well, so the shade is never the only cue (SC 1.4.1). */
+  --plate-heat-1: #eff6ff;
+  --plate-heat-1-foreground: #0f172a;
+  --plate-heat-2: #d6e8f8;
+  --plate-heat-2-foreground: #0f172a;
+  --plate-heat-3: #abcdea;
+  --plate-heat-3-foreground: #0f172a;
+  --plate-heat-4: #6fa9d6;
+  --plate-heat-4-foreground: #0f172a;
+  --plate-heat-5: #2b6ea6;
+  --plate-heat-5-foreground: #ffffff;
+  --plate-heat-6: #1b4f80;
+  --plate-heat-6-foreground: #ffffff;
   --radius: 0.625rem;
   --brand-tile: #3730a3;
   --brand-rim: #a5b4fc;
@@ -186,6 +213,19 @@
     --accuracy-yellow-surface: #422006;
     --accuracy-red: #fda4af;
     --accuracy-red-surface: #4c0519;
+    /* The plate shading keeps its light values on dark: each well draws its own ground. */
+    --plate-heat-1: #eff6ff;
+    --plate-heat-1-foreground: #0f172a;
+    --plate-heat-2: #d6e8f8;
+    --plate-heat-2-foreground: #0f172a;
+    --plate-heat-3: #abcdea;
+    --plate-heat-3-foreground: #0f172a;
+    --plate-heat-4: #6fa9d6;
+    --plate-heat-4-foreground: #0f172a;
+    --plate-heat-5: #2b6ea6;
+    --plate-heat-5-foreground: #ffffff;
+    --plate-heat-6: #1b4f80;
+    --plate-heat-6-foreground: #ffffff;
     --sidebar: oklch(0.205 0 0);
     --sidebar-foreground: oklch(0.985 0 0);
     --sidebar-primary: oklch(0.488 0.243 264.376);

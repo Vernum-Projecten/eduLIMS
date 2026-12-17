@@ -23,7 +23,6 @@ import { FieldGroup } from "@/components/ui/field";
 import { m } from "@/i18n/messages";
 import { AFINION_ANALYTES, afinionAnalyte } from "@/lib/afinion";
 import {
-  EPOCH_CALCULATORS,
   type LockableTestField,
   lockedTestFields,
   NO_UNIT,
@@ -34,11 +33,7 @@ import {
   type TestUsage,
 } from "@/lib/catalogue";
 import { applyServerRefusal, type ServerRefusal } from "@/lib/forms/server-refusal";
-import {
-  catalogueErrorMessage,
-  epochCalculatorLabel,
-  testSourceLabel,
-} from "@/lib/i18n/catalogue-labels";
+import { catalogueErrorMessage, testSourceLabel } from "@/lib/i18n/catalogue-labels";
 import { unitOptions } from "@/lib/i18n/unit-labels";
 import { createCatalogueTest, updateCatalogueTest } from "@/server/catalogue/functions";
 import type { CatalogueTestRow } from "@/server/catalogue/queries";
@@ -56,7 +51,6 @@ const EMPTY: TestForm = {
   material: "",
   source: "",
   analyte: "",
-  calculatedBy: "",
 };
 
 function valuesOf(row: CatalogueTestRow | undefined): TestForm {
@@ -66,7 +60,7 @@ function valuesOf(row: CatalogueTestRow | undefined): TestForm {
     case "afinion":
       return { ...base, source: "afinion", analyte: row.source.analyte };
     case "epoch_upload":
-      return { ...base, source: "epoch_upload", calculatedBy: row.source.calculatedBy };
+      return { ...base, source: "epoch_upload" };
     case "manual":
       return { ...base, source: "manual" };
     default: {
@@ -98,7 +92,6 @@ function inUseDescription(source: TestSourceKind): string {
     case "afinion":
       return m.catalogue_form_in_use_afinion();
     case "epoch_upload":
-      return m.catalogue_form_in_use_epoch();
     case "manual":
       return m.catalogue_form_in_use_manual();
     default: {
@@ -168,8 +161,7 @@ export interface TestDialogControl {
  * "No unit" first, a choice of its own: an empty unit is no choice yet, and the form refuses it.
  * The material suggests the materials in use. The analyte shows for an Afinion
  * 2 test, as a choice of the analytes the analyser reports, and fills in its unit, which stays
- * editable only where the analyser allows more than one; the calculator shows for an Epoch 2
- * test. Escape in an open list closes the list only. A setting the test's usage fixes is
+ * editable only where the analyser allows more than one. Escape in an open list closes the list only. A setting the test's usage fixes is
  * read-only, still focusable, with its reason as its description; the server refuses the same
  * change. A taken name or analyte shows at its field; any other refusal at the top of the form,
  * focused (WCAG 3.3.1).
@@ -338,25 +330,6 @@ export function TestFormDialog({
                     </form.AppField>
                   );
                 }}
-              </form.Subscribe>
-              <form.Subscribe selector={(state) => state.values.source}>
-                {(source) =>
-                  source === "epoch_upload" ? (
-                    <form.AppField name="calculatedBy">
-                      {(field) => (
-                        <field.RadioGroupField
-                          label={m.catalogue_calculated_by()}
-                          description={help("calculatedBy", m.catalogue_calculated_by_help())}
-                          readOnly={locked.has("calculatedBy")}
-                          options={EPOCH_CALCULATORS.map((calculator) => ({
-                            value: calculator,
-                            label: epochCalculatorLabel(calculator),
-                          }))}
-                        />
-                      )}
-                    </form.AppField>
-                  ) : null
-                }
               </form.Subscribe>
             </FieldGroup>
             <DialogFooter>

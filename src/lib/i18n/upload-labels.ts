@@ -4,9 +4,10 @@
 // The words of a lab's Gen5 upload (S4, #157): each refusal of the server as a place, a problem
 // and a fix (WCAG 2.1 SC 3.3.1 and 3.3.3), from the i18n layer (ADR 0011).
 import { m } from "@/i18n/messages";
+import { formatLabNumber } from "@/lib/lab-number";
 import type { PlateLinkRefusal } from "@/server/upload/plate-links";
 import type { UploadFileError, UploadPlainError } from "@/server/upload/uploads";
-import type { UploadResultRefusalCode } from "../uploads.ts";
+import type { UploadCalibrationRefusal } from "../uploads.ts";
 
 /** One item of an error summary: where the error is, the value in error, and what to do. */
 export interface UploadErrorItem {
@@ -127,6 +128,10 @@ export function plateRefusalItem(
       return { where, value, message: m.upload_error_lab_number_invalid() };
     case "sample_unknown":
       return { where, value, message: m.upload_error_sample_unknown() };
+    case "well_overflow":
+      return { where, value, message: m.upload_error_well_overflow() };
+    case "concentration_invalid":
+      return { where, value, message: m.upload_error_concentration_invalid() };
     default: {
       const unknown: never = refusal;
       return unknown;
@@ -134,23 +139,28 @@ export function plateRefusalItem(
   }
 }
 
-/** Returns the message of a refused result the team entered. */
-export function resultRefusalMessage(code: UploadResultRefusalCode): string {
-  switch (code) {
-    case "result_duplicate":
-      return m.upload_error_result_duplicate();
-    case "sample_not_linked":
-      return m.upload_error_sample_not_linked();
+/** Returns the summary item of a plate whose calculation the server refused (#278). */
+export function calibrationRefusalItem(refusal: UploadCalibrationRefusal): UploadErrorItem {
+  const plate = m.upload_error_where_plate();
+  switch (refusal.code) {
+    case "test_not_upload":
+      return { where: plate, value: null, message: m.upload_error_test_not_upload() };
     case "test_not_requested":
-      return m.upload_error_test_not_requested();
-    case "not_upload_test":
-      return m.upload_error_not_upload_test();
-    case "calculated_by_edulims":
-      return m.upload_error_calculated_by_edulims();
-    case "value_invalid":
-      return m.upload_error_value_invalid();
+      return {
+        where: m.upload_error_where_sample({ labNumber: formatLabNumber(refusal.labNumber) }),
+        value: null,
+        message: m.upload_error_test_not_requested(),
+      };
+    case "no_samples":
+      return { where: plate, value: null, message: m.upload_error_no_samples() };
+    case "no_blank":
+      return { where: plate, value: null, message: m.upload_calibration_no_blank() };
+    case "too_few_standards":
+      return { where: plate, value: null, message: m.upload_calibration_too_few_standards() };
+    case "flat_line":
+      return { where: plate, value: null, message: m.upload_calibration_flat_line() };
     default: {
-      const unknown: never = code;
+      const unknown: never = refusal;
       return unknown;
     }
   }

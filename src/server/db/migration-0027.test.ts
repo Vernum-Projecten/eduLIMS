@@ -32,7 +32,7 @@ describe("0027_gen5_uploads", () => {
   it("refuses a well linked to a sample of another lab (S10, R-06)", async () => {
     const { w, uploadId, refused } = await open();
     await expect(
-      refused(sql`update upload_wells set sample_id = ${w.foreign.id}
+      refused(sql`update upload_wells set role = 'sample', sample_id = ${w.foreign.id}
         where upload_id = ${uploadId} and well = 'A1'`),
     ).rejects.toThrow(/upload_wells_sample_fkey/);
   });
@@ -73,7 +73,7 @@ describe("0027_gen5_uploads", () => {
     expect(row.uploaded_at.getFullYear()).toBeGreaterThan(2000);
     expect(row.linked_at).toBeNull();
     await expect(
-      refused(sql`update uploads set wavelength_nm = 450 where id = ${uploadId}`),
+      refused(sql`update uploads set wavelength_nm = 451 where id = ${uploadId}`),
     ).rejects.toThrow(/an upload never changes/);
     await link(database, w, linkOf(w, uploadId));
     await expect(
@@ -91,8 +91,10 @@ describe("0027_gen5_uploads", () => {
           sample_id, value, source, upload_id, recorded_by)
         values (${w.simulationId}, ${w.labId}, ${w.epochRequestId}, ${testId}, ${w.a.id}, 5.5,
           ${source}, ${upload}, ${w.student.id})`);
-    await expect(insert("epoch_upload", w.teamTest, uploadId)).resolves.toBeDefined();
-    await expect(insert("afinion", w.teamTest, null)).rejects.toThrow(/measurements_recorded_by/);
+    await expect(insert("epoch_upload", w.glucoseTest, uploadId)).resolves.toBeDefined();
+    await expect(insert("afinion", w.glucoseTest, null)).rejects.toThrow(
+      /measurements_recorded_by/,
+    );
     const down = await createMigrator(database).migrateTo("0026_one_active_simulation_per_student");
     expect(down.error).toBeUndefined();
     const rows = await sql<{ recorded_by: string | null }>`
@@ -106,7 +108,7 @@ describe("0027_gen5_uploads", () => {
     const insert = (source: string, upload: string | null) =>
       refused(sql`insert into measurements
         (simulation_id, lab_id, request_id, test_id, sample_id, value, source, upload_id)
-        values (${w.simulationId}, ${w.labId}, ${w.epochRequestId}, ${w.teamTest}, ${w.a.id},
+        values (${w.simulationId}, ${w.labId}, ${w.epochRequestId}, ${w.glucoseTest}, ${w.a.id},
           5.5, ${source}, ${upload})`);
     await expect(insert("epoch_upload", null)).rejects.toThrow(/measurements_upload/);
     await expect(insert("manual", uploadId)).rejects.toThrow(/measurements_upload/);
@@ -141,6 +143,9 @@ describe("0027_gen5_uploads", () => {
     const { database } = await open();
     const down = await createMigrator(database).migrateTo("0026_one_active_simulation_per_student");
     expect(down.results?.map((r) => [r.migrationName, r.status])).toEqual([
+      ["0034_plate_calibration", "Success"],
+      ["0033_epoch_always_calculated", "Success"],
+      ["0032_upload_well_overflow", "Success"],
       ["0031_result_ehr_write_failed", "Success"],
       ["0030_one_running_simulation", "Success"],
       ["0029_request_tests_not_offered", "Success"],

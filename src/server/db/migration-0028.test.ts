@@ -48,6 +48,9 @@ describe("0028_catalogue_unit_ucum", () => {
     db = database;
     const down = await createMigrator(database).migrateTo("0027_gen5_uploads");
     expect(down.results?.map((r) => [r.migrationName, r.status])).toEqual([
+      ["0034_plate_calibration", "Success"],
+      ["0033_epoch_always_calculated", "Success"],
+      ["0032_upload_well_overflow", "Success"],
       ["0031_result_ehr_write_failed", "Success"],
       ["0030_one_running_simulation", "Success"],
       ["0029_request_tests_not_offered", "Success"],

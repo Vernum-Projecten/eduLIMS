@@ -331,3 +331,33 @@ export function gradientFixture(): Uint8Array {
   // NOTE: stored, not deflated, so the bytes do not depend on the zlib build of the Node runtime.
   return buildGen5Workbook(gen5Cells(), { method: 0 });
 }
+
+/** The concentrations of the standards in G1 to G6 and H1 to H6 of the calibration plate. */
+export const CALIBRATION_STANDARDS = ["0", "2", "4", "6", "8", "10"] as const;
+
+/**
+ * The invented calibration plate committed as `epoch2-endpoint-450nm-calibration.xlsx` (#278),
+ * read on the reader of the supplied export (`2204112B`): blanks A1 to A3 (mean 0.05), the
+ * standards of {@link CALIBRATION_STANDARDS} in duplicate in rows G and H at 0.05 + 0.1 ×
+ * concentration, sample wells B1 to B3 at 0.55 (5.0 on the line) and C1 at 1.5 (above the
+ * standards), and 0.045 in every other well.
+ */
+export function calibrationFixture(): Uint8Array {
+  const rows: Record<string, readonly number[]> = {
+    A: [0.05, 0.048, 0.052],
+    B: [0.55, 0.55, 0.55],
+    C: [1.5],
+    G: CALIBRATION_STANDARDS.map((c) => 0.05 + 0.1 * Number(c)),
+    H: CALIBRATION_STANDARDS.map((c) => 0.05 + 0.1 * Number(c)),
+  };
+  const wells = ROWS.map((row) =>
+    WELL_COLUMNS.map((_, column) => {
+      const value = rows[row]?.[column];
+      return value === undefined ? 0.045 : Number(value.toFixed(3));
+    }),
+  );
+  // NOTE: stored, not deflated, so the bytes do not depend on the zlib build of the Node runtime.
+  return buildGen5Workbook(gen5Cells({ ...defaultSpec(), readerSerialNumber: "2204112B", wells }), {
+    method: 0,
+  });
+}

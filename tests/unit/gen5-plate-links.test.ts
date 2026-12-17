@@ -46,8 +46,8 @@ describe("the export a teacher supplied, through the parser and the check (S4)",
       labId: LAB,
       plate: parsed.plate,
       links: [
-        { well: "A1", labNumber: SAMPLE.labNumber },
-        { well: "H12", labNumber: SAMPLE.labNumber },
+        { well: "A1", role: "sample" as const, labNumber: SAMPLE.labNumber },
+        { well: "H12", role: "sample" as const, labNumber: SAMPLE.labNumber },
       ],
       samples: [SAMPLE],
     });
@@ -56,9 +56,9 @@ describe("the export a teacher supplied, through the parser and the check (S4)",
     result.wells.forEach((checked, index) => {
       const source = parsed.plate.wells[index];
       expect(checked.well).toBe(source?.well);
-      expect(Number(checked.absorbance)).toBe(source?.absorbance.value);
+      expect(Number(checked.absorbance)).toBe(source?.absorbance?.value);
     });
-    expect(result.wells.filter((w) => w.sample !== null).map((w) => w.well)).toEqual(["A1", "H12"]);
+    expect(result.wells.filter((w) => w.mark !== null).map((w) => w.well)).toEqual(["A1", "H12"]);
   });
 });
 

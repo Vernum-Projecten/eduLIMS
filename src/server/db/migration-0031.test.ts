@@ -87,6 +87,9 @@ describe("0031_result_ehr_write_failed", () => {
         failed_at = now()`.execute(database);
     const down = await createMigrator(database).migrateTo("0030_one_running_simulation");
     expect(down.results?.map((r) => [r.migrationName, r.status])).toEqual([
+      ["0034_plate_calibration", "Success"],
+      ["0033_epoch_always_calculated", "Success"],
+      ["0032_upload_well_overflow", "Success"],
       ["0031_result_ehr_write_failed", "Success"],
     ]);
     const reverted = await sql<{ state: string; last_error: string | null }>`

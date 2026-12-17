@@ -24,12 +24,12 @@ export const CRP: TestDefinition = {
   source: { kind: "afinion", analyte: "CRP" },
 };
 
-/** An invented Epoch 2 test the lab calculates. */
+/** An invented Epoch 2 test. */
 export const GLUCOSE: TestDefinition = {
   name: "Glucose",
   unit: "mmol/L",
   material: "plasma",
-  source: { kind: "epoch_upload", calculatedBy: "team" },
+  source: { kind: "epoch_upload" },
 };
 
 /** One test's database, opened on first use and rolled back by `destroy`. */
@@ -92,7 +92,6 @@ export function stored(database: Kysely<DB>, id: string) {
       "material",
       "source",
       "afinion_analyte",
-      "epoch_calculated_by",
       "created_by",
       "updated_at",
       "retired_at",

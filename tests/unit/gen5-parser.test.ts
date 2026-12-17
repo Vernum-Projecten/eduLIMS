@@ -16,6 +16,7 @@ import {
   buildGen5Workbook,
   buildZip,
   type Cells,
+  calibrationFixture,
   gen5Cells,
   gradientFixture,
   gradientWells,
@@ -82,8 +83,31 @@ describe("the export a teacher supplied (S4)", () => {
     expect(byWell.get("B12")).toEqual({ text: "0.034", value: 0.034 });
     expect(byWell.get("D10")).toEqual({ text: "0.037", value: 0.037 });
     for (const well of plate.wells) {
-      expect(Number(well.absorbance.text)).toBe(well.absorbance.value);
+      expect(Number(well.absorbance?.text)).toBe(well.absorbance?.value);
     }
+  });
+});
+
+describe("the invented calibration plate (#278)", () => {
+  it("is the builder's output, byte for byte", () => {
+    expect(fixture("epoch2-endpoint-450nm-calibration.xlsx")).toEqual(calibrationFixture());
+  });
+
+  it("parses with its standards, blanks and samples", () => {
+    const plate = plateOf(
+      parseGen5Export({
+        fileName: "epoch2-endpoint-450nm-calibration.xlsx",
+        bytes: fixture("epoch2-endpoint-450nm-calibration.xlsx"),
+      }),
+    );
+    const value = (well: string) => plate.wells.find((w) => w.well === well)?.absorbance?.text;
+    expect([value("A1"), value("B1"), value("C1"), value("G6"), value("H1")]).toEqual([
+      "0.05",
+      "0.55",
+      "1.5",
+      "1.05",
+      "0.05",
+    ]);
   });
 });
 
@@ -106,8 +130,8 @@ describe("the invented gradient plate", () => {
       readerSerialNumber: "EX000001",
       temperatureCelsius: { text: "21.3", value: 21.3 },
     });
-    expect(plate.wells.map((well) => well.absorbance.value)).toEqual(gradientWells().flat());
-    expect(plate.wells.find((well) => well.well === "H12")?.absorbance.text).toBe("2.13");
+    expect(plate.wells.map((well) => well.absorbance?.value)).toEqual(gradientWells().flat());
+    expect(plate.wells.find((well) => well.well === "H12")?.absorbance?.text).toBe("2.13");
   });
 });
 
@@ -264,6 +288,18 @@ describe("the header block", () => {
     expect(errors).toEqual([{ kind: "header_missing", field: "readerType", cell: "B9" }]);
   });
 
+  it("accepts a 96-well plate read with its lid, as Gen5 names it in B14", () => {
+    const plate = plateOf(parseCells((cells) => cells.set("B14", "96 WELL PLATE (Use plate lid)")));
+    expect(plate.header.plateType).toBe("96 WELL PLATE (Use plate lid)");
+  });
+
+  it("refuses another plate with a lid", () => {
+    const errors = errorsOf(
+      parseCells((cells) => cells.set("B14", "384 WELL PLATE (Use plate lid)")),
+    );
+    expect(errors).toEqual([{ kind: "plate_type_unsupported", cell: "B14" }]);
+  });
+
   it("refuses a date given as text", () => {
     const errors = errorsOf(parseCells((cells) => cells.set("B7", "19-11-2026")));
     expect(errors).toEqual([{ kind: "header_invalid", field: "date", cell: "B7" }]);
@@ -368,6 +404,30 @@ describe("the grid", () => {
   it("refuses a number that is not finite", () => {
     const errors = errorsOf(parseCells((cells) => cells.set("D26", { raw: "INF" })));
     expect(errors).toEqual([{ kind: "well_not_a_number", well: "B2", cell: "D26" }]);
+  });
+
+  it("reads Gen5's overflow mark as a well without a value (S4, W8)", () => {
+    const plate = plateOf(
+      parseCells((cells) => {
+        cells.set("H31", "OVRFLW");
+        cells.set("H32", "OVRFLW");
+      }),
+    );
+    const overflow = plate.wells.filter((well) => well.absorbance === null).map((w) => w.well);
+    expect(overflow).toEqual(["G6", "H6"]);
+  });
+
+  it("refuses other text in a well, also a near miss of the overflow mark", () => {
+    const errors = errorsOf(
+      parseCells((cells) => {
+        cells.set("D26", "ovrflw");
+        cells.set("E26", "OVERFLOW");
+      }),
+    );
+    expect(errors).toEqual([
+      { kind: "well_not_a_number", well: "B2", cell: "D26" },
+      { kind: "well_not_a_number", well: "B3", cell: "E26" },
+    ]);
   });
 
   it("refuses a row whose repeated wavelength differs from the header", () => {

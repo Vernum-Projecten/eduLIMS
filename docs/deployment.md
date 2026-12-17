@@ -470,6 +470,46 @@ the host, which limit which hosts reach the port at all:
    that the port refuses the connection. On Podman the published port goes
    through netavark's rules instead; this route is not tested here.
 
+### A direct link for a demo
+
+Until the route works (#160), a demo can show the Afinion 2 sending its
+results over a cable straight into a laptop's Ethernet port. The settings
+are in the notes of the demo Afinion 2 that `pnpm db:seed` registers
+(`src/server/db/demo/analysers.ts`):
+
+- **The laptop's Ethernet port:** IP `192.168.50.1`, netmask
+  `255.255.255.0`, no router. On macOS:
+  `sudo networksetup -setmanual "<hardware port>" 192.168.50.1 255.255.255.0`
+  (find the port name with `networksetup -listallhardwareports`); undo it
+  with `sudo networksetup -setdhcp "<hardware port>"`.
+- **The Afinion 2, Network:** DHCP off, IP `192.168.50.10`, netmask
+  `255.255.255.0`, gateway `192.168.50.1`.
+- **The Afinion 2, Connectivity:** protocol HL7, server IP `192.168.50.1`,
+  port `2575`, results sent. Leave the receiving application and facility
+  (MSH-5 and MSH-6) empty; the demo receiver does not read them. The patient
+  ID setting is optional.
+
+Then run `pnpm demo:afinion 192.168.50.1 2575`. On macOS 15 and later the
+receiver needs the Local Network permission (System Settings → Privacy &
+Security → Local Network) for the app it runs in; without it macOS accepts
+each connection from the analyser and drops it at once, and the receiver
+prints `dropped by this Mac`. Allow it for the terminal app, and for Python
+when macOS lists it there. The script runs on the system Python
+(`/usr/bin/python3`). It prints each message,
+answers it with an `ACK`, and hands it to `node src/server/cli.ts afinion
+ingest`, which stores each result as a measurement of the sample whose lab
+number the team entered as the patient ID on the Afinion 2. The team then
+sees the measurement and releases it as usual. The command ignores quality
+control results, a message without a patient ID and an unknown lab number;
+it skips a value outside the measuring range (`<`, `>`) or without a value,
+and an analyte the request does not name. A connection the analyser
+closes without a message shows as a dot. The receiver saves every message
+as it arrived in `.captures/afinion/`, which git ignores: a real message
+carries the analyser's serial number and the operator ID, so pseudonymise a
+capture before it becomes a test fixture. When the analyser first connects
+it also sends the results stored in its memory, one message each. This direct path is for a demo on one machine;
+FerroBRIDGE replaces it (#160).
+
 What these controls leave open: a device that takes over an allowed
 address on the lab network passes the bind address, the allow-list and
 FerroBRIDGE's address binding alike, and a host on the plain MLLP path can

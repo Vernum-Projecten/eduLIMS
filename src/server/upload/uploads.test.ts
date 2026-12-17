@@ -55,7 +55,7 @@ describe("storing the supplied export (S4, B4)", () => {
       row: "A",
       column: 1,
       absorbance: "0.042",
-      sample: null,
+      mark: null,
     });
     expect(stored.value.wells[95]?.well).toBe("H12");
     expect(await storedCounts(database)).toEqual({ uploads: 1, wells: 96 });

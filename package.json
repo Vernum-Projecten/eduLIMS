@@ -27,6 +27,7 @@
     "dev:db": "bash scripts/dev/compose.sh up -d --wait",
     "dev:db:stop": "bash scripts/dev/compose.sh down -v",
     "dev:db:logs": "bash scripts/dev/compose.sh logs -f",
+    "demo:afinion": "/usr/bin/python3 -u scripts/dev/afinion-listener.py",
     "dev:setup": "pnpm dev:db && pnpm db:migrate && pnpm db:seed",
     "env:sync": "bash scripts/dev/env-sync.sh",
     "build": "vite build",

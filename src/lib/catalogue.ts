@@ -20,41 +20,32 @@ export function parseCatalogueTestId(value: string): CatalogueTestId | null {
 export const TEST_SOURCES = ["afinion", "epoch_upload", "manual"] as const;
 export type TestSourceKind = (typeof TEST_SOURCES)[number];
 
-/** Who calculates the concentration from an Epoch 2 plate (D9, S4). */
-export const EPOCH_CALCULATORS = ["team", "edulims"] as const;
-export type EpochCalculator = (typeof EPOCH_CALCULATORS)[number];
-
 /**
  * The source of a test's measurements. An Afinion 2 test names the analyte the analyser sends in
- * OBX-3; an Epoch 2 test says who calculates the concentration; a test entered by hand (a result
- * calculated from other results included, O8) has neither.
+ * OBX-3; an Epoch 2 test, whose concentration eduLIMS always calculates (#278), and a test
+ * entered by hand (a result calculated from other results included, O8) carry nothing more.
  */
 export type TestSource =
   | { kind: "afinion"; analyte: string }
-  | { kind: "epoch_upload"; calculatedBy: EpochCalculator }
+  | { kind: "epoch_upload" }
   | { kind: "manual" };
 
 /**
  * How simulations use a test (D9; maintainer 2026-11-19 on #266). A used test keeps its unit and
- * its source; while a running simulation uses it, its material and who calculates are fixed too.
+ * its source; while a running simulation uses it, its material is fixed too.
  */
 export const TEST_USAGES = ["unused", "used", "running"] as const;
 export type TestUsage = (typeof TEST_USAGES)[number];
 
 /** The settings of a test that its usage can fix. */
-export type LockableTestField = "unit" | "source" | "analyte" | "material" | "calculatedBy";
+export type LockableTestField = "unit" | "source" | "analyte" | "material";
 
 const FIXED_WHEN_USED: readonly LockableTestField[] = ["unit", "source", "analyte"];
-const FIXED_WHEN_RUNNING: readonly LockableTestField[] = [
-  ...FIXED_WHEN_USED,
-  "material",
-  "calculatedBy",
-];
+const FIXED_WHEN_RUNNING: readonly LockableTestField[] = [...FIXED_WHEN_USED, "material"];
 
 /**
  * Returns the settings a test's usage fixes, the same rule the server enforces: a used test
- * keeps its unit, source and analyte name; a running simulation fixes its material and who
- * calculates too. The name is never fixed.
+ * keeps its unit, source and analyte name; a running simulation fixes its material too. The name is never fixed.
  */
 export function lockedTestFields(usage: TestUsage): ReadonlySet<LockableTestField> {
   switch (usage) {
@@ -112,15 +103,7 @@ export function parseTestSourceKind(value: unknown): TestSourceKind | undefined 
   return TEST_SOURCES.find((source) => source === value);
 }
 
-/** Returns `value` when it names an {@link EpochCalculator}, else `undefined`. */
-export function parseEpochCalculator(value: unknown): EpochCalculator | undefined {
-  return EPOCH_CALCULATORS.find((calculator) => calculator === value);
-}
-
-/**
- * Returns whether two sources are the same, so a change of an in-use test can be refused. The
- * Epoch 2 calculator is a setting of the source, not the source: D9 lets a teacher switch it.
- */
+/** Returns whether two sources are the same, so a change of an in-use test can be refused. */
 export function sameSource(a: TestSource, b: TestSource): boolean {
   switch (a.kind) {
     case "afinion":

@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Ruben Talstra
 // SPDX-License-Identifier: Apache-2.0
 
-// Linking an upload's wells to the lab's samples with the team's results (S4, S10, S14, D9,
-// #156): a result for a test the team calculates becomes a measurement of source `epoch_upload`
-// with its upload and its wells; anything refused leaves nothing behind but its log row.
+// Linking an upload (S4, S10, S14, #156, #278): the team marks the blanks, the standards and the
+// samples and names the plate's test; eduLIMS calculates each sample's concentration, and one
+// inside the range of the standards becomes a measurement of source `epoch_upload` with its
+// upload and its wells. Anything refused leaves nothing behind but its log row.
 import type { Kysely } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import { withCheckDigit } from "../../lib/lab-number.ts";
@@ -43,8 +44,9 @@ function measurements(database: Kysely<DB>) {
 function linkedWells(database: Kysely<DB>) {
   return database
     .selectFrom("upload_wells")
-    .select(["well", "sample_id"])
-    .where("sample_id", "is not", null)
+    .select(["well", "role", "sample_id"])
+    .select((eb) => eb.cast<string | null>("concentration", "text").as("concentration"))
+    .where("role", "is not", null)
     .orderBy("well")
     .execute();
 }
@@ -52,38 +54,86 @@ function linkedWells(database: Kysely<DB>) {
 async function nothingStored(database: Kysely<DB>): Promise<void> {
   expect(await measurements(database)).toEqual([]);
   expect(await linkedWells(database)).toEqual([]);
-  const upload = await database.selectFrom("uploads").select("linked_at").executeTakeFirst();
-  expect(upload?.linked_at).toBeNull();
+  const upload = await database
+    .selectFrom("uploads")
+    .select(["linked_at", "test_id"])
+    .executeTakeFirst();
+  expect(upload).toEqual({ linked_at: null, test_id: null });
 }
 
-describe("a linked plate (S4, S14)", () => {
-  it("turns the team's result into a measurement of its upload, beside its wells", async () => {
+describe("a linked plate (S4, S14, #278)", () => {
+  it("turns the concentration of a sample inside the standards into a measurement", async () => {
     const { database, w, uploadId } = await open();
     const linked = await link(database, w, linkOf(w, uploadId));
     if (!linked.ok) throw new Error(linked.error);
     expect(await measurements(database)).toEqual([
       {
         sample_id: w.a.id,
-        test_id: w.teamTest,
+        test_id: w.glucoseTest,
         source: "epoch_upload",
         upload_id: uploadId,
         recorded_by: w.student.id,
-        value: "5.25",
+        value: "5.0",
       },
     ]);
-    expect(await linkedWells(database)).toEqual([
-      { well: "A1", sample_id: w.a.id },
-      { well: "A2", sample_id: w.a.id },
-      { well: "B1", sample_id: w.b.id },
-    ]);
     expect(linked.value.linkedAt).not.toBeNull();
+    expect(linked.value.test).toEqual({
+      testId: w.glucoseTest,
+      name: "Glucose by plate (invented)",
+      unit: "mmol/L",
+    });
     expect(linked.value.measurements).toMatchObject([
-      { labNumber: w.a.labNumber, testId: w.teamTest, value: "5.25" },
+      { labNumber: w.a.labNumber, testId: w.glucoseTest, value: "5.0" },
     ]);
-    expect(linked.value.wells.find((well) => well.well === "A2")?.sample).toEqual({
+  });
+
+  it("keeps every mark beside the measurements, set with the link", async () => {
+    const { database, w, uploadId } = await open();
+    const linked = await link(database, w, linkOf(w, uploadId));
+    if (!linked.ok) throw new Error(linked.error);
+    const wells = await linkedWells(database);
+    expect(wells).toHaveLength(19);
+    expect(wells.filter((well) => well.role === "blank").map((well) => well.well)).toEqual([
+      "A1",
+      "A2",
+      "A3",
+    ]);
+    expect(wells.find((well) => well.well === "H6")).toEqual({
+      well: "H6",
+      role: "standard",
+      sample_id: null,
+      concentration: "10",
+    });
+    expect(wells.find((well) => well.well === "C1")).toMatchObject({
+      role: "sample",
+      sample_id: w.b.id,
+    });
+    expect(linked.value.wells.find((well) => well.well === "B2")?.mark).toEqual({
+      role: "sample",
       labNumber: w.a.labNumber,
       sampleNumber: "S-101",
     });
+  });
+
+  it("gives a sample outside the range of the standards no measurement", async () => {
+    const { database, w, uploadId } = await open();
+    await link(database, w, linkOf(w, uploadId));
+    const forB = (await measurements(database)).filter((row) => row.sample_id === w.b.id);
+    expect(forB).toEqual([]);
+  });
+
+  it("calculates on the server, from the stored plate and the marks only", async () => {
+    const { database, w, uploadId } = await open();
+    const request = linkOf(w, uploadId);
+    const linked = await link(database, w, {
+      ...request,
+      wells: request.wells.map((well) =>
+        well.role === "standard" ? { ...well, concentration: `${well.concentration}.0` } : well,
+      ),
+    });
+    if (!linked.ok) throw new Error(linked.error);
+    // One decimal on the standards gives two on the result (#278).
+    expect(linked.value.measurements.map((m) => m.value)).toEqual(["5.00"]);
   });
 
   it("logs the link with ids and a count only (B4, E4)", async () => {
@@ -101,7 +151,7 @@ describe("a linked plate (S4, S14)", () => {
     ]);
   });
 
-  it("names the student who entered the result, from the session (maintainer on #400)", async () => {
+  it("names the student who linked the plate, from the session (maintainer on #400)", async () => {
     const { database, w, uploadId } = await open();
     const classmate = w.labStudents[2] ?? w.student;
     await link(database, w, linkOf(w, uploadId), classmate);
@@ -115,15 +165,11 @@ describe("a linked plate (S4, S14)", () => {
     expect(logged).toEqual([{ actor_type: "user", actor_id: classmate.id }]);
   });
 
-  it("keeps the links without a result, and adds a second file's results beside the first (S14)", async () => {
+  it("adds a second plate's measurements beside the first (S14)", async () => {
     const { database, w, uploadId } = await open();
-    expect((await link(database, w, { ...linkOf(w, uploadId), results: [] })).ok).toBe(true);
-    expect(await measurements(database)).toEqual([]);
+    expect((await link(database, w, linkOf(w, uploadId))).ok).toBe(true);
     const second = await uploaded(database, w.labStudents[1] ?? w.student, w.labId);
     expect((await link(database, w, linkOf(w, second))).ok).toBe(true);
-    expect(
-      (await link(database, w, linkOf(w, await uploaded(database, w.student, w.labId)))).ok,
-    ).toBe(true);
     expect(await measurements(database)).toHaveLength(2);
   });
 
@@ -163,12 +209,13 @@ describe("a linked plate (S4, S14)", () => {
   });
 });
 
-describe("a refused link (S4, R-06)", () => {
+describe("a refused link (S4, R-06, #278)", () => {
   it("refuses a sample of another lab as unknown, storing nothing", async () => {
     const { database, w, uploadId } = await open();
+    const request = linkOf(w, uploadId);
     const refused = await link(database, w, {
-      ...linkOf(w, uploadId),
-      links: [{ well: "C3", labNumber: w.foreign.labNumber }],
+      ...request,
+      wells: [...request.wells, { well: "C3", role: "sample", labNumber: w.foreign.labNumber }],
     });
     expect(refused).toEqual({
       ok: false,
@@ -181,14 +228,16 @@ describe("a refused link (S4, R-06)", () => {
     );
   });
 
-  it("returns every link refusal together, a raw well position as sent", async () => {
+  it("returns every mark refusal together, a raw well position as sent", async () => {
     const { database, w, uploadId } = await open();
     const refused = await link(database, w, {
       ...linkOf(w, uploadId),
-      links: [
-        { well: "A13", labNumber: w.a.labNumber },
-        { well: "B2", labNumber: "" },
-        { well: "B3", labNumber: withCheckDigit("999999999").slice(0, 9) },
+      wells: [
+        { well: "A13", role: "blank" },
+        { well: "B2", role: "sample", labNumber: "" },
+        { well: "B3", role: "sample", labNumber: withCheckDigit("999999999").slice(0, 9) },
+        { well: "G1", role: "standard", concentration: "-1" },
+        { well: "G2", role: "standard", concentration: "two" },
       ],
     });
     expect(refused).toEqual({
@@ -198,6 +247,8 @@ describe("a refused link (S4, R-06)", () => {
         { code: "well_outside_plate", position: "A13", index: 0 },
         { code: "lab_number_missing", well: "B2" },
         { code: "lab_number_invalid", well: "B3" },
+        { code: "concentration_invalid", well: "G1" },
+        { code: "concentration_invalid", well: "G2" },
       ],
     });
     await nothingStored(database);
@@ -205,61 +256,74 @@ describe("a refused link (S4, R-06)", () => {
 
   it.each([
     [
-      "a second result for one sample and test",
-      (w: UploadWorld) => [
-        { labNumber: w.a.labNumber, testId: w.teamTest, value: "5.1" },
-        { labNumber: w.a.labNumber, testId: w.teamTest, value: "5.2" },
-      ],
-      [{ code: "result_duplicate", index: 1 }],
-    ],
-    [
-      "a sample no well holds",
-      (w: UploadWorld) => [{ labNumber: w.first.labNumber, testId: w.teamTest, value: "5.1" }],
-      [{ code: "sample_not_linked", index: 0 }],
-    ],
-    [
-      "a sample of another lab",
-      (w: UploadWorld) => [{ labNumber: w.foreign.labNumber, testId: w.teamTest, value: "5.1" }],
-      [{ code: "sample_not_linked", index: 0 }],
-    ],
-    [
-      "a test its request lacks",
-      (w: UploadWorld) => [{ labNumber: w.a.labNumber, testId: w.crp, value: "5.1" }],
-      [{ code: "test_not_requested", index: 0 }],
-    ],
-    [
       "a test entered by hand (D9)",
-      (w: UploadWorld) => [{ labNumber: w.a.labNumber, testId: w.hba1c, value: "5.1" }],
-      [{ code: "not_upload_test", index: 0 }],
+      (w: UploadWorld) => ({ testId: w.hba1c }),
+      [{ code: "test_not_upload" }],
     ],
     [
-      "a test eduLIMS calculates (D9, #278)",
-      (w: UploadWorld) => [{ labNumber: w.a.labNumber, testId: w.edulimsTest, value: "5.1" }],
-      [{ code: "calculated_by_edulims", index: 0 }],
+      "a test unknown to the catalogue",
+      () => ({ testId: "01900000-0000-7000-8000-000000000000" }),
+      [{ code: "test_not_upload" }],
     ],
     [
-      "a value in exponent form",
-      (w: UploadWorld) => [{ labNumber: w.a.labNumber, testId: w.teamTest, value: "5e1" }],
-      [{ code: "value_invalid", index: 0 }],
+      "an Epoch 2 test the samples' request lacks",
+      (w: UploadWorld) => ({ testId: w.proteinTest }),
+      [
+        { code: "test_not_requested", labNumber: "a" },
+        { code: "test_not_requested", labNumber: "b" },
+      ],
     ],
     [
-      "a value past the bounds",
-      (w: UploadWorld) => [{ labNumber: w.a.labNumber, testId: w.teamTest, value: "1000000000" }],
-      [{ code: "value_invalid", index: 0 }],
+      "a plate without a sample",
+      (w: UploadWorld) => ({ wells: marks(w).filter((well) => well.role !== "sample") }),
+      [{ code: "no_samples" }],
     ],
-  ])("refuses %s, storing nothing", async (_, results, expected) => {
+    [
+      "a plate without a blank",
+      (w: UploadWorld) => ({ wells: marks(w).filter((well) => well.role !== "blank") }),
+      [{ code: "no_blank" }],
+    ],
+    [
+      "standards of one concentration",
+      (w: UploadWorld) => ({
+        wells: marks(w).filter((well) => well.role !== "standard" || well.well === "G2"),
+      }),
+      [{ code: "too_few_standards" }],
+    ],
+    [
+      "standards that all read the same",
+      (w: UploadWorld) => ({
+        wells: [
+          ...marks(w).filter((well) => well.role !== "standard"),
+          { well: "D1", role: "standard" as const, concentration: "1" },
+          { well: "D2", role: "standard" as const, concentration: "2" },
+        ],
+      }),
+      [{ code: "flat_line" }],
+    ],
+  ])("refuses %s, storing nothing", async (_, change, expected) => {
     const { database, w, uploadId } = await open();
-    expect(await link(database, w, { ...linkOf(w, uploadId), results: results(w) })).toEqual({
+    const refused = await link(database, w, { ...linkOf(w, uploadId), ...change(w) });
+    expect(refused).toEqual({
       ok: false,
-      error: "results_refused",
-      refusals: expected,
+      error: "calibration_refused",
+      refusals: expected.map((refusal) =>
+        "labNumber" in refusal
+          ? { ...refusal, labNumber: refusal.labNumber === "a" ? w.a.labNumber : w.b.labNumber }
+          : refusal,
+      ),
     });
     await nothingStored(database);
     expect((await auditRows(database, "upload_validation_fail")).map((r) => r.reason_code)).toEqual(
-      ["results_refused"],
+      ["calibration_refused"],
     );
   });
 });
+
+/** The marks {@link linkOf} sends, for a case that changes them. */
+function marks(w: UploadWorld) {
+  return linkOf(w, "unused").wells;
+}
 
 describe("who may link (S10, E1; security review of #372, V8.2.2)", () => {
   it("refuses a student of lab B posting lab A's id not_found, logged", async () => {
@@ -281,7 +345,7 @@ describe("who may link (S10, E1; security review of #372, V8.2.2)", () => {
         await link(
           database,
           w,
-          { ...linkOf(w, uploadId), labId: w.otherLabId, links: [], results: [] },
+          { ...linkOf(w, uploadId), labId: w.otherLabId, wells: [] },
           w.otherLabStudent,
         ),
       ).toEqual({ ok: false, error: "upload_not_found" });
@@ -335,22 +399,17 @@ describe("who may link (S10, E1; security review of #372, V8.2.2)", () => {
 });
 
 describe("a full plate (S4, Q-PERF-2)", () => {
-  it("links 96 wells and stores the result within 10 seconds (one link, no load)", async () => {
+  it("links 96 marked wells and stores the results within 10 seconds (one link, no load)", async () => {
     const { database, w, uploadId } = await open();
-    const links = (await database.selectFrom("upload_wells").select("well").execute()).map(
-      ({ well }, index) => ({
-        well,
-        labNumber: index % 2 === 0 ? w.a.labNumber : w.b.labNumber,
-      }),
-    );
+    const marked = new Set(marks(w).map((well) => well.well));
+    const rest = (await database.selectFrom("upload_wells").select("well").execute())
+      .map(({ well }) => well)
+      .filter((well) => !marked.has(well))
+      .map((well) => ({ well, role: "blank" as const }));
     const started = performance.now();
     const linked = await link(database, w, {
       ...linkOf(w, uploadId),
-      links,
-      results: [
-        { labNumber: w.a.labNumber, testId: w.teamTest, value: "5.25" },
-        { labNumber: w.b.labNumber, testId: w.teamTest, value: "6.5" },
-      ],
+      wells: [...linkOf(w, uploadId).wells, ...rest],
     });
     expect(performance.now() - started).toBeLessThan(10_000);
     expect(linked.ok).toBe(true);

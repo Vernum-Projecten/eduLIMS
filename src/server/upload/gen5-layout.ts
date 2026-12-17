@@ -29,7 +29,7 @@ export interface Gen5Header {
   readonly readerType: string;
   /** ASCII letters and digits, 1 to 32 characters. */
   readonly readerSerialNumber: string;
-  readonly plateType: typeof PLATE_TYPE;
+  readonly plateType: PlateType;
   readonly readType: typeof READ_TYPE;
   /** The one wavelength of the read, in nanometres. */
   readonly wavelengthNm: number;
@@ -42,7 +42,8 @@ export interface PlateWell {
   readonly well: WellId;
   readonly row: PlateRow;
   readonly column: PlateColumn;
-  readonly absorbance: CellNumber;
+  /** The absorbance, or `null` when Gen5 wrote {@link OVERFLOW}: a value above the reader's range. */
+  readonly absorbance: CellNumber | null;
 }
 
 declare const plateWellsBrand: unique symbol;
@@ -80,8 +81,15 @@ export interface Gen5Plate {
   readonly wells: PlateWells;
 }
 
-/** The plate type the contract accepts (96-well only, the maintainer's decision of 2026-11-12). */
-export const PLATE_TYPE = "96 WELL PLATE";
+/**
+ * The plate types the contract accepts: 96-well only (the maintainer's decision of 2026-11-12),
+ * with or without the lid that Gen5 names in the same cell when the protocol uses one.
+ */
+export const PLATE_TYPES = ["96 WELL PLATE", "96 WELL PLATE (Use plate lid)"] as const;
+/** A plate type of {@link PLATE_TYPES}. */
+export type PlateType = (typeof PLATE_TYPES)[number];
+/** The text Gen5 writes in a well whose absorbance is above the reader's range. */
+export const OVERFLOW = "OVRFLW";
 /** The read type the contract accepts: one absorbance endpoint read. */
 export const READ_TYPE = "Absorbance Endpoint";
 const READ_AREA = "Full Plate";
@@ -202,9 +210,19 @@ class LayoutReader {
 
   /** Reads a value cell that must hold one fixed text, recording `error` otherwise. */
   fixed<T extends string>(ref: string, expected: T, error: FixedFieldError): T | undefined {
-    if (textOf(this.cell(ref)) === expected) return expected;
-    this.errors.push({ kind: error, cell: ref });
-    return undefined;
+    return this.oneOf(ref, [expected], error);
+  }
+
+  /** Reads a value cell that must hold one of `allowed`, recording `error` otherwise. */
+  oneOf<T extends string>(
+    ref: string,
+    allowed: readonly T[],
+    error: FixedFieldError,
+  ): T | undefined {
+    const text = textOf(this.cell(ref));
+    const match = allowed.find((value) => value === text);
+    if (match === undefined) this.errors.push({ kind: error, cell: ref });
+    return match;
   }
 }
 
@@ -311,9 +329,9 @@ function readWells(reader: LayoutReader, wavelengthNm: number | undefined): Plat
       const well = wellId(row, column);
       const absorbance = numberOf(cell);
       if (!hasContent(cell)) reader.errors.push({ kind: "well_empty", well, cell: cellRef });
-      else if (absorbance === undefined) {
-        reader.errors.push({ kind: "well_not_a_number", well, cell: cellRef });
-      } else wells.push({ well, row, column, absorbance });
+      else if (absorbance !== undefined) wells.push({ well, row, column, absorbance });
+      else if (textOf(cell) === OVERFLOW) wells.push({ well, row, column, absorbance: null });
+      else reader.errors.push({ kind: "well_not_a_number", well, cell: cellRef });
     }
     const wavelengthRef = ref(WAVELENGTH_COLUMN, GRID_FIRST_ROW + rowIndex);
     const repeated = numberOf(reader.cell(wavelengthRef))?.value;
@@ -348,7 +366,7 @@ export function readGen5Layout(sheet: SheetCells): LayoutResult {
   const time = reader.field("time", "B8", timeOfDay);
   const readerType = reader.field("readerType", "B9", textMatching(READER_TYPE));
   const readerSerialNumber = reader.field("readerSerialNumber", "B10", serialNumber);
-  const plateType = reader.fixed("B14", PLATE_TYPE, "plate_type_unsupported");
+  const plateType = reader.oneOf("B14", PLATE_TYPES, "plate_type_unsupported");
   const readType = reader.fixed("B16", READ_TYPE, "read_type_unsupported");
   reader.fixed("B17", READ_AREA, "read_area_unsupported");
   const wavelengthNm = readWavelength(reader);

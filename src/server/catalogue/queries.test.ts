@@ -29,22 +29,21 @@ const none = () => Promise.resolve(new Map<CatalogueTestId, TestUsage>());
 async function seeded(): Promise<Kysely<DB>> {
   db = await createTestDb();
   const rows = [
-    ["CRP", "mg/L", "blood", "afinion", "CRP", null, false],
-    ["HbA1c", "%", "blood", "afinion", "HbA1c", null, false],
-    ["Glucose", "mmol/L", "plasma", "epoch_upload", null, "team", false],
-    ["Albumin", "g/L", "serum", "epoch_upload", null, "edulims", true],
-    ["LDL (calculated)", "mmol/L", "serum", "manual", null, null, false],
+    ["CRP", "mg/L", "blood", "afinion", "CRP", false],
+    ["HbA1c", "%", "blood", "afinion", "HbA1c", false],
+    ["Glucose", "mmol/L", "plasma", "epoch_upload", null, false],
+    ["Albumin", "g/L", "serum", "epoch_upload", null, true],
+    ["LDL (calculated)", "mmol/L", "serum", "manual", null, false],
   ] as const;
   await db
     .insertInto("catalogue_tests")
     .values(
-      rows.map(([name, unit, material, source, analyte, calculatedBy, retired], index) => ({
+      rows.map(([name, unit, material, source, analyte, retired], index) => ({
         name,
         unit,
         material,
         source,
         afinion_analyte: analyte,
-        epoch_calculated_by: calculatedBy,
         updated_at: new Date(BASE.getTime() + index * 3_600_000),
         retired_at: retired ? BASE : null,
       })),
@@ -67,7 +66,7 @@ describe("listTests (D9)", () => {
     ]);
     expect(page.rows.map((row) => [row.name, row.source, row.status, row.usage])).toContainEqual([
       "Albumin",
-      { kind: "epoch_upload", calculatedBy: "edulims" },
+      { kind: "epoch_upload" },
       "retired",
       "unused",
     ]);
@@ -126,16 +125,12 @@ describe("a stored row the CHECKs should have refused", () => {
     material: "M",
     source: "afinion",
     afinion_analyte: null,
-    epoch_calculated_by: null,
     updated_at: BASE,
     retired_at: null,
   };
 
   it("fails loud instead of guessing a source", () => {
     expect(() => storedSource(row)).toThrow(CatalogueTestRowInvalidError);
-    expect(() => storedSource({ ...row, source: "epoch_upload" })).toThrow(
-      CatalogueTestRowInvalidError,
-    );
     expect(() => storedSource({ ...row, source: "usb" })).toThrow(CatalogueTestRowInvalidError);
   });
 

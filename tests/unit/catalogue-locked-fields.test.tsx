@@ -133,7 +133,7 @@ function openDialog(test: CatalogueTestRow) {
 }
 
 describe("the test form locks what the usage fixes (D9; maintainer 2026-11-19)", () => {
-  const epoch = { kind: "epoch_upload", calculatedBy: "team" } as const;
+  const epoch = { kind: "epoch_upload" } as const;
 
   it("locks nothing of an unused test", () => {
     const dialog = openDialog(row("unused", epoch));
@@ -151,13 +151,8 @@ describe("the test form locks what the usage fixes (D9; maintainer 2026-11-19)",
     ).toBe(true);
     expect(readOnly(within(dialog).getByLabelText("Name"))).toBe(false);
     expect(readOnly(within(dialog).getByLabelText("Material"))).toBe(false);
-    expect(
-      readOnly(
-        within(dialog).getByRole("radiogroup", { name: "Who calculates the concentration" }),
-      ),
-    ).toBe(false);
     expect(description(dialog)).toContain(
-      "A simulation uses this test: you can change its name, material and who calculates, but not its unit or source.",
+      "A simulation uses this test: you can change its name and material, but not its unit or source.",
     );
   });
 
@@ -171,16 +166,11 @@ describe("the test form locks what the usage fixes (D9; maintainer 2026-11-19)",
     );
   });
 
-  it("also locks the material and who calculates while a running simulation uses it", () => {
+  it("also locks the material while a running simulation uses it", () => {
     const dialog = openDialog(row("running", epoch));
     const material = within(dialog).getByLabelText("Material");
     expect(readOnly(material)).toBe(true);
     expect(description(material)).toContain("Fixed while a running simulation uses this test.");
-    expect(
-      readOnly(
-        within(dialog).getByRole("radiogroup", { name: "Who calculates the concentration" }),
-      ),
-    ).toBe(true);
     expect(readOnly(within(dialog).getByLabelText("Name"))).toBe(false);
   });
 });

@@ -376,6 +376,30 @@ check_accuracy() {
   return "$count"
 }
 
+# check_plate_heat: the shading of the Gen5 plate (S4, #278). Each well writes its value in
+# --plate-heat-<n>-foreground on --plate-heat-<n> (4.5:1, SC 1.4.3), in light and dark.
+# Prints a line per failing pair; returns the number of failures.
+check_plate_heat() {
+  local count=0 scheme level fg bg ratio
+  for scheme in light dark; do
+    for level in 1 2 3 4 5 6; do
+      bg=$(theme_value "$scheme" "plate-heat-$level")
+      fg=$(theme_value "$scheme" "plate-heat-$level-foreground")
+      if [[ -z "$fg" || -z "$bg" ]]; then
+        echo "brand-contrast: $THEME has no $scheme --plate-heat-$level or its foreground" >&2
+        count=$((count + 1))
+        continue
+      fi
+      ratio=$(theme_ratio "$fg" 1 0 "$bg")
+      if [[ "$ratio" == unparsed ]] || awk -v r="$ratio" 'BEGIN { exit !(r < 4.5) }'; then
+        echo "brand-contrast: $THEME $scheme --plate-heat-$level text measures $ratio:1, below 4.5:1" >&2
+        count=$((count + 1))
+      fi
+    done
+  done
+  return "$count"
+}
+
 failures=0
 table=""
 while IFS=$'\t' read -r name value claim; do
@@ -428,6 +452,9 @@ failures=$((failures + theme_failures))
 accuracy_failures=0
 check_accuracy || accuracy_failures=$?
 failures=$((failures + accuracy_failures))
+plate_failures=0
+check_plate_heat || plate_failures=$?
+failures=$((failures + plate_failures))
 
 if ((failures > 0)); then
   echo "brand-contrast: $failures claims do not match the measurement" >&2
@@ -435,4 +462,4 @@ if ((failures > 0)); then
   exit 1
 fi
 
-echo "brand-contrast: every token's claim matches what it measures ($(grep -c . <<<"$ROWS") tokens), the theme's destructive colour holds 4.5:1 ($(grep -c . <<<"$THEME_PAIRS") pairs), and the accuracy colours hold 4.5:1 on their surfaces and 3:1 on the background."
+echo "brand-contrast: every token's claim matches what it measures ($(grep -c . <<<"$ROWS") tokens), the theme's destructive colour holds 4.5:1 ($(grep -c . <<<"$THEME_PAIRS") pairs), the accuracy colours hold 4.5:1 on their surfaces and 3:1 on the background, and the plate shading holds 4.5:1."

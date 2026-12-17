@@ -81,12 +81,12 @@ async function withReleasable(c: CommittedTestDb, w: UploadWorld) {
   if (!first.ok) throw new Error(first.error);
   const measurement = first.value.measurements[0];
   if (!measurement) throw new Error("no measurement");
-  const toleranceId = await toleranceFor(c.db, w.student, w.labId, w.teamTest, "1.0", "9.0");
+  const toleranceId = await toleranceFor(c.db, w.student, w.labId, w.glucoseTest, "1.0", "9.0");
   const release = () =>
     releaseResult(c.db, w.labStudents[1] ?? w.student, {
       labId: w.labId,
       requestId: w.epochRequestId,
-      testId: w.teamTest,
+      testId: w.glucoseTest,
       measurementId: measurement.measurementId,
       toleranceId,
     });

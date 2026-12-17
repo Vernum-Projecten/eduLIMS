@@ -3,13 +3,7 @@
 
 // The translated names of the test catalogue (D9, #266).
 import { m } from "@/i18n/messages";
-import type {
-  EpochCalculator,
-  TestSource,
-  TestSourceKind,
-  TestStatus,
-  TestUsage,
-} from "@/lib/catalogue";
+import type { TestSource, TestSourceKind, TestStatus, TestUsage } from "@/lib/catalogue";
 
 /** Returns the name of where a test's measurements come from. */
 export function testSourceLabel(source: TestSourceKind): string {
@@ -27,27 +21,12 @@ export function testSourceLabel(source: TestSourceKind): string {
   }
 }
 
-/** Returns who calculates an Epoch 2 concentration, in words. */
-export function epochCalculatorLabel(calculator: EpochCalculator): string {
-  switch (calculator) {
-    case "team":
-      return m.catalogue_calculated_by_team();
-    case "edulims":
-      return m.catalogue_calculated_by_edulims();
-    default: {
-      const unknown: never = calculator;
-      return unknown;
-    }
-  }
-}
-
 /** Returns the setting of a test's source in one line, or `null` for entry by hand. */
 export function testSourceDetail(source: TestSource): string | null {
   switch (source.kind) {
     case "afinion":
       return m.catalogue_source_detail_analyte({ analyte: source.analyte });
     case "epoch_upload":
-      return epochCalculatorLabel(source.calculatedBy);
     case "manual":
       return null;
     default: {

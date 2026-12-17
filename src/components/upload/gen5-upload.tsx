@@ -17,7 +17,8 @@ import { uploadInvalidation, uploadMutationOptions } from "@/server/upload/query
 import { GEN5_FORM_FIELDS, type LinkGen5Input } from "@/server/upload/schemas";
 import type { UploadOutcome, UploadView } from "@/server/upload/uploads";
 import { UploadErrorSummary } from "./error-summary";
-import { type LinkableSample, LinkedPlate, PlateLinkForm } from "./plate-link-form";
+import type { MarkableSample } from "./mark-controls";
+import { LinkedPlate, PlateLinkForm, type PlateTest } from "./plate-link-form";
 import { UploadFileForm } from "./upload-file-form";
 
 const PLATE_HEADING = "upload-plate-heading";
@@ -29,25 +30,37 @@ type Step =
   | { readonly kind: "link"; readonly view: UploadView }
   | { readonly kind: "linked"; readonly view: UploadView };
 
-/** Returns the lab's samples with the Epoch 2 tests the team calculates for each (D9, S4). */
-function linkableSamples(results: LabResults): LinkableSample[] {
-  return results.requests.flatMap((request) => {
-    const tests = request.tests
-      .filter((test) => test.source === "epoch_upload" && test.calculatedBy === "team")
-      .map(({ testId, name, unit }) => ({ testId, name, unit }));
-    return request.samples.map((sample) => ({
-      labNumber: sample.labNumber,
-      sampleNumber: sample.sampleNumber,
-      tests,
-    }));
-  });
+/**
+ * Returns the Epoch 2 tests of the lab's requests, each with the samples whose request names it,
+ * in the order the requests list them (S4, #278).
+ */
+function plateTests(results: LabResults): PlateTest[] {
+  const tests = new Map<string, PlateTest & { samples: MarkableSample[] }>();
+  for (const request of results.requests) {
+    for (const test of request.tests) {
+      if (test.source !== "epoch_upload") continue;
+      const entry = tests.get(test.testId) ?? {
+        testId: test.testId,
+        name: test.name,
+        unit: test.unit,
+        samples: [],
+      };
+      for (const sample of request.samples) {
+        if (!entry.samples.some((s) => s.labNumber === sample.labNumber)) {
+          entry.samples.push({ labNumber: sample.labNumber, sampleNumber: sample.sampleNumber });
+        }
+      }
+      tests.set(test.testId, entry);
+    }
+  }
+  return [...tests.values()];
 }
 
 /**
  * The Gen5 upload of one of the student's own labs (S4, #157): the file, its outcome as a status
  * message (WCAG 4.1.3) with every error listed, then the plate where the team links its wells to
- * its samples and enters the results it calculated. Nothing here comes from a teacher: no correct
- * value and no accuracy status (Q-SIM-1).
+ * its blanks, standards and samples, and eduLIMS calculates the concentrations (#278). Nothing
+ * here comes from a teacher: no correct value and no accuracy status (Q-SIM-1).
  */
 export function Gen5Upload({ labId }: Readonly<{ labId: string }>) {
   const queryClient = useQueryClient();
@@ -101,7 +114,7 @@ export function Gen5Upload({ labId }: Readonly<{ labId: string }>) {
       case "plate_refused":
         setFileErrors(outcome.refusals.map((refusal) => plateRefusalItem(refusal, () => null)));
         return;
-      case "results_refused":
+      case "calibration_refused":
         setFileRefusal(uploadPlainMessage(null));
         return;
       default:
@@ -125,7 +138,7 @@ export function Gen5Upload({ labId }: Readonly<{ labId: string }>) {
   }
 
   function onLinked(view: UploadView) {
-    const wells = view.wells.filter((well) => well.sample !== null).length;
+    const wells = view.wells.filter((well) => well.mark !== null).length;
     setStatus(
       m.upload_status_linked({ wells: String(wells), results: String(view.measurements.length) }),
     );
@@ -175,10 +188,11 @@ export function Gen5Upload({ labId }: Readonly<{ labId: string }>) {
         <PlateLinkForm
           key={step.view.uploadId}
           view={step.view}
-          samples={linkableSamples(results)}
+          tests={plateTests(results)}
           headingId={PLATE_HEADING}
           onLink={(input) => onLink(step.view, input)}
           onLinked={onLinked}
+          onAnnounce={setStatus}
         />
       ) : (
         <LinkedPlate view={step.view} headingId={PLATE_HEADING} />

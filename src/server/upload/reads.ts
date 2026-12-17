@@ -18,7 +18,9 @@ import {
   type UploadActor,
   type UploadMeasurementView,
   type UploadOutcome,
+  type UploadTestView,
   type UploadView,
+  type UploadWellMark,
   type UploadWellView,
 } from "./uploads.ts";
 
@@ -80,6 +82,7 @@ export async function loadUploadView(
       "analysers.serial_number",
       "uploads.wavelength_nm",
       "uploads.linked_at",
+      "uploads.test_id",
     ])
     .where("uploads.id", "=", uploadId)
     .where("uploads.lab_id", "=", labId)
@@ -90,9 +93,46 @@ export async function loadUploadView(
     readerSerialNumber: upload.serial_number,
     wavelengthNm: upload.wavelength_nm,
     linkedAt: upload.linked_at?.toISOString() ?? null,
+    test: upload.test_id === null ? null : await uploadTest(trx, upload.test_id),
     wells: await uploadWells(trx, labId, uploadId),
     measurements: await uploadMeasurements(trx, labId, uploadId),
   };
+}
+
+/** Returns the name and unit of the test a linked plate measures. */
+async function uploadTest(trx: Transaction<DB>, testId: string): Promise<UploadTestView> {
+  const test = await trx
+    .selectFrom("catalogue_tests")
+    .select(["id", "name", "unit"])
+    .where("id", "=", testId)
+    .executeTakeFirstOrThrow();
+  return { testId: test.id, name: test.name, unit: test.unit };
+}
+
+/** Returns a stored well's mark, failing loud on a row the database CHECKs should have refused. */
+function wellMark(stored: {
+  readonly role: string | null;
+  readonly concentration: string | null;
+  readonly lab_number: string | null;
+  readonly sample_number: string | null;
+}): UploadWellMark | null {
+  switch (stored.role) {
+    case null:
+      return null;
+    case "blank":
+      return { role: "blank" };
+    case "standard":
+      if (stored.concentration === null) break;
+      return { role: "standard", concentration: stored.concentration };
+    case "sample":
+      if (stored.lab_number === null || stored.sample_number === null) break;
+      return {
+        role: "sample",
+        labNumber: stored.lab_number,
+        sampleNumber: stored.sample_number,
+      };
+  }
+  throw new Error("the database returned a malformed well mark");
 }
 
 /** Returns the wells of an upload the caller already reached through the lab's membership. */
@@ -108,7 +148,9 @@ async function uploadWells(
     )
     .select([
       "w.well",
-      sql<string>`w.absorbance::text`.as("absorbance"),
+      sql<string | null>`w.absorbance::text`.as("absorbance"),
+      "w.role",
+      sql<string | null>`w.concentration::text`.as("concentration"),
       "s.lab_number",
       "s.sample_number",
     ])
@@ -125,10 +167,7 @@ async function uploadWells(
       row,
       column,
       absorbance: stored.absorbance,
-      sample:
-        stored.lab_number === null || stored.sample_number === null
-          ? null
-          : { labNumber: stored.lab_number, sampleNumber: stored.sample_number },
+      mark: wellMark(stored),
     };
   });
 }

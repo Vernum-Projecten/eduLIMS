@@ -4,12 +4,12 @@
 import { describe, expect, it } from "vitest";
 import { inLocale } from "../../src/lib/i18n/test-helpers.ts";
 import {
+  calibrationRefusalItem,
   fileErrorItem,
   plateRefusalItem,
-  resultRefusalMessage,
   uploadPlainMessage,
 } from "../../src/lib/i18n/upload-labels.ts";
-import { UPLOAD_RESULT_REFUSALS } from "../../src/lib/uploads.ts";
+import type { UploadCalibrationRefusal } from "../../src/lib/uploads.ts";
 import type { PlateLinkRefusal } from "../../src/server/upload/plate-links.ts";
 import type { UploadFileError } from "../../src/server/upload/uploads.ts";
 import { BAD_FILES } from "../fixtures/gen5/bad-files.ts";
@@ -20,7 +20,7 @@ describe("the words of a Gen5 upload (S4, #157, ADR 0011)", () => {
       where: "Well H12 (cell N32)",
       value: null,
       message:
-        "The value of the well is not a number, such as OVRFLW. Read the plate again and upload the new export.",
+        "The value of the well is not a number. Read the plate again and upload the new export.",
     });
   });
 
@@ -44,23 +44,32 @@ describe("the words of a Gen5 upload (S4, #157, ADR 0011)", () => {
     });
     expect(
       plateRefusalItem({ code: "links_too_many", count: 97, limit: 96 }, () => null).message,
-    ).toBe("More than 96 links were sent. Link each well once.");
+    ).toBe("More than 96 marks were sent. Mark each well once.");
     expect(
       plateRefusalItem({ code: "well_outside_plate", position: "I13", index: 0 }, () => null).value,
     ).toBe("I13");
   });
 
-  it("gives every refused result its own message", () => {
-    const messages = UPLOAD_RESULT_REFUSALS.map(resultRefusalMessage);
-    expect(new Set(messages).size).toBe(UPLOAD_RESULT_REFUSALS.length);
+  it("gives every refused calculation its own message (#278)", () => {
+    const refusals: UploadCalibrationRefusal[] = [
+      { code: "test_not_upload" },
+      { code: "test_not_requested", labNumber: "1234567890" },
+      { code: "no_samples" },
+      { code: "no_blank" },
+      { code: "too_few_standards" },
+      { code: "flat_line" },
+    ];
+    const items = refusals.map(calibrationRefusalItem);
+    expect(new Set(items.map((item) => item.message)).size).toBe(refusals.length);
+    expect(items[1]?.where).toBe("Sample with lab number 123 456 7890");
   });
 
   it("says a link is final and a missed well needs a new upload (owner decision on #400)", async () => {
     expect(uploadPlainMessage("already_linked")).toBe(
-      "The wells of this upload are already linked, and links are final. To add a well you missed, upload the file again: its measurements are added beside the first ones.",
+      "The wells of this upload are already marked, and marks are final. To correct a mistake, upload the file again.",
     );
     expect(await inLocale("nl", () => uploadPlainMessage("already_linked"))).toContain(
-      "upload het bestand dan opnieuw",
+      "Upload het bestand opnieuw",
     );
     expect(uploadPlainMessage(null)).toBe(
       "The request failed. Check your connection and try again.",

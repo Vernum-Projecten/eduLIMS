@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The caps of the upload inputs (security review of #372; ASVS V15.2.2, API4:2023): at most 96
-// links and 96 results, a well of at most 3 characters, a lab number of at most 16.
+// marks, a well of at most 3 characters, a lab number of at most 16, a concentration of at most
+// 32 (#278).
 import { describe, expect, it } from "vitest";
 import { GEN5_FORM_FIELDS, gen5UploadInput, linkGen5Input, uploadGen5Input } from "./schemas.ts";
 
@@ -10,47 +11,58 @@ const LAB = "0193a1b2-0000-7000-8000-000000000001";
 const UPLOAD = "0193a1b2-0000-7000-8000-000000000002";
 const TEST = "0193a1b2-0000-7000-8000-000000000003";
 
-function linkInput(links: number, results = 0, well = "A1", labNumber = "1234567890") {
+function linkInput(marks: number, well = "A1", labNumber = "1234567890") {
   return {
     labId: LAB,
     uploadId: UPLOAD,
-    links: Array.from({ length: links }, () => ({ well, labNumber })),
-    results: Array.from({ length: results }, () => ({ labNumber, testId: TEST, value: "5.2" })),
+    testId: TEST,
+    wells: Array.from({ length: marks }, () => ({ well, role: "sample", labNumber })),
   };
 }
 
-describe("the link input (#156)", () => {
-  it("takes 96 links and 96 results", () => {
-    expect(linkGen5Input.safeParse(linkInput(96, 96)).success).toBe(true);
-  });
-
-  it("refuses 97 links", () => {
+describe("the link input (#156, #278)", () => {
+  it("takes 96 marks and refuses 97", () => {
+    expect(linkGen5Input.safeParse(linkInput(96)).success).toBe(true);
     expect(linkGen5Input.safeParse(linkInput(97)).success).toBe(false);
   });
 
-  it("refuses 97 results", () => {
-    expect(linkGen5Input.safeParse(linkInput(0, 97)).success).toBe(false);
-  });
-
   it("takes a well of 3 characters and refuses one of 4", () => {
-    expect(linkGen5Input.safeParse(linkInput(1, 0, "H12")).success).toBe(true);
-    expect(linkGen5Input.safeParse(linkInput(1, 0, "H120")).success).toBe(false);
+    expect(linkGen5Input.safeParse(linkInput(1, "H12")).success).toBe(true);
+    expect(linkGen5Input.safeParse(linkInput(1, "H120")).success).toBe(false);
   });
 
   it("takes a lab number of 16 characters and refuses one of 17", () => {
-    expect(linkGen5Input.safeParse(linkInput(1, 0, "A1", "1".repeat(16))).success).toBe(true);
-    expect(linkGen5Input.safeParse(linkInput(1, 0, "A1", "1".repeat(17))).success).toBe(false);
+    expect(linkGen5Input.safeParse(linkInput(1, "A1", "1".repeat(16))).success).toBe(true);
+    expect(linkGen5Input.safeParse(linkInput(1, "A1", "1".repeat(17))).success).toBe(false);
   });
 
-  it("refuses a value of more than 32 characters", () => {
-    const input = linkInput(0, 1);
-    const long = { ...input, results: [{ labNumber: "1", testId: TEST, value: "1".repeat(33) }] };
-    expect(linkGen5Input.safeParse(long).success).toBe(false);
+  it("takes a concentration of 32 characters and refuses one of 33", () => {
+    const standard = (concentration: string) => ({
+      ...linkInput(0),
+      wells: [{ well: "G7", role: "standard", concentration }],
+    });
+    expect(linkGen5Input.safeParse(standard("1".repeat(32))).success).toBe(true);
+    expect(linkGen5Input.safeParse(standard("1".repeat(33))).success).toBe(false);
+  });
+
+  it("takes a blank and refuses a role it does not know", () => {
+    const one = (mark: object) => ({ ...linkInput(0), wells: [mark] });
+    expect(linkGen5Input.safeParse(one({ well: "A1", role: "blank" })).success).toBe(true);
+    expect(linkGen5Input.safeParse(one({ well: "A1", role: "control" })).success).toBe(false);
+  });
+
+  it("refuses a link without the plate's test", () => {
+    const { testId: _, ...withoutTest } = linkInput(1);
+    expect(linkGen5Input.safeParse(withoutTest).success).toBe(false);
   });
 
   it("lower-cases the ids, so an upper-case id reaches the same row", () => {
-    const parsed = linkGen5Input.parse({ ...linkInput(0), labId: LAB.toUpperCase() });
-    expect(parsed.labId).toBe(LAB);
+    const parsed = linkGen5Input.parse({
+      ...linkInput(0),
+      labId: LAB.toUpperCase(),
+      testId: TEST.toUpperCase(),
+    });
+    expect([parsed.labId, parsed.testId]).toEqual([LAB, TEST]);
   });
 });
 

@@ -155,7 +155,6 @@ test.beforeAll(async () => {
           unit: "mmol/L",
           material: "serum",
           source: "epoch_upload",
-          epoch_calculated_by: "team",
         })
         .returning("id")
         .executeTakeFirstOrThrow();

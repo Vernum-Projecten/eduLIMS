@@ -73,7 +73,7 @@ test("an administrator adds, edits, retires and restores a test with the keyboar
   await expect(source).toContainText("Epoch 2 upload");
   // The select hands focus back to its trigger after its close animation (#321).
   await expect(source).toBeFocused();
-  // The calculator shows for an Epoch 2 test only, and the analyte does not (D9, S4).
+  // The analyte shows for an Afinion 2 test only (D9, S4).
   await expect(dialog.getByRole("combobox", { name: "Analyte on the Afinion 2" })).toHaveCount(0);
 
   // The unit is a searchable list of UCUM units (#393).
@@ -86,10 +86,6 @@ test("an administrator adds, edits, retires and restores a test with the keyboar
   await page.keyboard.press("Enter");
   await expect(unit).toHaveValue("mmol/L (millimole per litre)");
 
-  const team = dialog.getByRole("radio", { name: "The lab calculates" });
-  await pressUntilFocused(page, "Tab", team);
-  await page.keyboard.press("Space");
-  await expect(team).toBeChecked();
   await pressUntilFocused(page, "Tab", dialog.getByRole("button", { name: "Add test" }));
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
@@ -101,10 +97,9 @@ test("an administrator adds, edits, retires and restores a test with the keyboar
   await expect(row.getByRole("cell", { name: "mmol/L", exact: true })).toBeVisible();
   await expect(row).toContainText("plasma");
   await expect(row).toContainText("Epoch 2 upload");
-  await expect(row).toContainText("The lab calculates");
   await expect(row).toContainText("Active");
 
-  // Edit: switch who calculates and change the material (D9).
+  // Edit: change the material (D9).
   const menu = row.getByRole("button", { name: `Actions for ${name}` });
   await menu.focus();
   await page.keyboard.press("Enter");
@@ -118,17 +113,10 @@ test("an administrator adds, edits, retires and restores a test with the keyboar
   await pressUntilFocused(page, "Tab", edit.getByLabel("Material"));
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("serum");
-  await pressUntilFocused(page, "Tab", edit.getByRole("radio", { name: "The lab calculates" }), 8);
-  const edulims = edit.getByRole("radio", { name: "eduLIMS calculates" });
-  await page.keyboard.press("ArrowDown");
-  await expect(edulims).toBeFocused();
-  await page.keyboard.press("Space");
-  await expect(edulims).toBeChecked();
   await pressUntilFocused(page, "Tab", edit.getByRole("button", { name: "Save changes" }));
   await page.keyboard.press("Enter");
   await expect(edit).toHaveCount(0);
   await expect(row).toContainText("serum");
-  await expect(row).toContainText("eduLIMS calculates");
   // Focus returns to the row's menu button (WCAG 2.4.3).
   await expect(menu).toBeFocused();
 
@@ -322,9 +310,7 @@ for (const [theme, locale] of THEMES_AND_LOCALES) {
       .click();
     await dialog.getByRole("button", { name: t("catalogue_create", "Add test") }).click();
     await expect(
-      dialog.getByText(
-        t("catalogue_calculated_by_required", "Choose who calculates the concentration."),
-      ),
+      dialog.getByText(t("catalogue_name_required", "Enter the name of the test.")),
     ).toBeVisible();
     await axe(page);
     // The unit list, open and unfiltered, is axe-clean, and so is its empty state.

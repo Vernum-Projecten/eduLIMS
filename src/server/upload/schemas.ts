@@ -6,9 +6,9 @@
 // own checks. Every list and text has a cap (security review of #372; ASVS V15.2.2, API4:2023).
 import { z } from "zod";
 import {
+  UPLOAD_CONCENTRATION_MAX,
   UPLOAD_LAB_NUMBER_MAX,
   UPLOAD_LINKS_MAX,
-  UPLOAD_VALUE_MAX,
   UPLOAD_WELL_MAX,
 } from "../../lib/uploads.ts";
 
@@ -27,25 +27,27 @@ export const uploadGen5Input = z
   }))
   .pipe(z.object({ labId: id(), file: z.instanceof(File) }));
 
-/** One link the team made: a well of the plate and the lab number of one of its samples. */
-const wellLink = z.object({
-  well: z.string().max(UPLOAD_WELL_MAX),
-  labNumber: z.string().max(UPLOAD_LAB_NUMBER_MAX),
-});
+/** One well the team marked: a blank, a standard with its concentration, or a sample (#278). */
+const wellMark = z.discriminatedUnion("role", [
+  z.object({ well: z.string().max(UPLOAD_WELL_MAX), role: z.literal("blank") }),
+  z.object({
+    well: z.string().max(UPLOAD_WELL_MAX),
+    role: z.literal("standard"),
+    concentration: z.string().max(UPLOAD_CONCENTRATION_MAX),
+  }),
+  z.object({
+    well: z.string().max(UPLOAD_WELL_MAX),
+    role: z.literal("sample"),
+    labNumber: z.string().max(UPLOAD_LAB_NUMBER_MAX),
+  }),
+]);
 
-/** One result the team calculated for a linked sample and a requested test (S4, D9). */
-const enteredResult = z.object({
-  labNumber: z.string().max(UPLOAD_LAB_NUMBER_MAX),
-  testId: id(),
-  value: z.string().max(UPLOAD_VALUE_MAX),
-});
-
-/** Linking the wells of one upload to the lab's samples, with the team's results (S4). */
+/** Linking one upload: the test the plate measures and the wells the team marked (S4, #278). */
 export const linkGen5Input = z.object({
   labId: id(),
   uploadId: id(),
-  links: z.array(wellLink).max(UPLOAD_LINKS_MAX),
-  results: z.array(enteredResult).max(UPLOAD_LINKS_MAX),
+  testId: id(),
+  wells: z.array(wellMark).max(UPLOAD_LINKS_MAX),
 });
 export type LinkGen5Input = z.output<typeof linkGen5Input>;
 

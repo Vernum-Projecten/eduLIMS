@@ -67,7 +67,7 @@ export function TestUsageText({ usage }: Readonly<{ usage: TestUsage }>) {
   );
 }
 
-/** A test's source with its icon, and its setting (the analyte or the calculator) below it. */
+/** A test's source with its icon, and its setting (the analyte) below it. */
 export function TestSourceText({ source }: Readonly<{ source: TestSource }>) {
   const Icon = TEST_SOURCE_ICONS[source.kind];
   const detail = testSourceDetail(source);

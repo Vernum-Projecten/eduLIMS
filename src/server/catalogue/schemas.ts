@@ -10,7 +10,6 @@ import { m } from "@/i18n/messages";
 import { afinionAnalyte, afinionUnitAllowed } from "@/lib/afinion";
 import {
   CONTROL_OR_FORMAT,
-  EPOCH_CALCULATORS,
   NO_UNIT,
   TEST_MATERIAL_MAX,
   TEST_NAME_MAX,
@@ -138,23 +137,15 @@ const testFormFields = z.object({
     .refine((value) => value !== "", { error: () => m.catalogue_source_required() }),
   // NOTE: #393; checked against the analytes the Afinion 2 reports, for that source only.
   analyte: z.string().trim(),
-  calculatedBy: z.enum([...EPOCH_CALCULATORS, ""]),
 });
 type TestFormValues = z.output<typeof testFormFields>;
 
 /**
  * Checks the setting of the chosen source: an Afinion 2 test names an analyte the analyser
- * reports, with a unit that analyte allows (#393); an Epoch 2 test says who calculates.
+ * reports, with a unit that analyte allows (#393).
  */
 function checkSourceSetting(value: TestFormValues, ctx: z.RefinementCtx): void {
   if (value.source === "afinion") checkAfinionSetting(value, ctx);
-  if (value.source === "epoch_upload" && value.calculatedBy === "") {
-    ctx.addIssue({
-      code: "custom",
-      path: ["calculatedBy"],
-      message: m.catalogue_calculated_by_required(),
-    });
-  }
 }
 
 function checkAfinionSetting(value: TestFormValues, ctx: z.RefinementCtx): void {
@@ -181,8 +172,7 @@ function checkAfinionSetting(value: TestFormValues, ctx: z.RefinementCtx): void 
 
 /**
  * The create and edit form of a test (D9): its name, unit and material, where its measurements
- * come from, and the setting of that source. The analyte and the calculator are checked only
- * for the source they belong to.
+ * come from, and the setting of that source. The analyte is checked only for an Afinion 2 test.
  */
 export const testFormSchema = testFormFields.superRefine(checkSourceSetting);
 export type TestForm = z.input<typeof testFormSchema>;
@@ -202,9 +192,7 @@ function sourceOf(form: TestFormValues): TestSource | null {
     case "afinion":
       return form.analyte === "" ? null : { kind: "afinion", analyte: form.analyte };
     case "epoch_upload":
-      return form.calculatedBy === ""
-        ? null
-        : { kind: "epoch_upload", calculatedBy: form.calculatedBy };
+      return { kind: "epoch_upload" };
     case "manual":
       return { kind: "manual" };
     default: {

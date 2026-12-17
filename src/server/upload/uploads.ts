@@ -11,7 +11,7 @@ import type { RequestId, SampleId } from "../../lib/lab-records.ts";
 import type { PlateColumn, PlateRow, WellId } from "../../lib/plate.ts";
 import type { MeasurementId } from "../../lib/results.ts";
 import { type LabId, parseLabId } from "../../lib/simulations.ts";
-import { parseUploadId, type UploadId, type UploadResultRefusalCode } from "../../lib/uploads.ts";
+import { parseUploadId, type UploadCalibrationRefusal, type UploadId } from "../../lib/uploads.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { DB } from "../db/schema.gen.ts";
 import { assertStudent, logRecordsProbe, type RecordsActor } from "../lab-records/access.ts";
@@ -30,12 +30,6 @@ export type UploadActor = RecordsActor;
 
 /** Why an upload or its links were refused as a whole. */
 export type UploadPlainError = "not_found" | "not_running" | "upload_not_found" | "already_linked";
-
-/** One refused result of a linked plate, by its index in the list sent (S4, D9). */
-export interface UploadResultRefusal {
-  readonly code: UploadResultRefusalCode;
-  readonly index: number;
-}
 
 /**
  * Why a file is refused: an error of the parser, or a reader the analyser register does not hold
@@ -59,8 +53,8 @@ export type UploadOutcome<T> =
     }
   | {
       readonly ok: false;
-      readonly error: "results_refused";
-      readonly refusals: readonly UploadResultRefusal[];
+      readonly error: "calibration_refused";
+      readonly refusals: readonly UploadCalibrationRefusal[];
     };
 
 /** Returns a plain refusal. */
@@ -68,23 +62,41 @@ export function refusedUpload<T>(error: UploadPlainError): UploadOutcome<T> {
   return { ok: false, error };
 }
 
-/** One well of a stored plate, with the sample of the team's own lab it is linked to, if any. */
+/** What a stored well was marked as; a sample shows only what the team may see of it. */
+export type UploadWellMark =
+  | { readonly role: "blank" }
+  | { readonly role: "standard"; readonly concentration: string }
+  | {
+      readonly role: "sample";
+      readonly labNumber: string;
+      readonly sampleNumber: string;
+    };
+
+/** One well of a stored plate, with what the team marked it as, if anything (#278). */
 export interface UploadWellView {
   readonly well: WellId;
   readonly row: PlateRow;
   readonly column: PlateColumn;
-  /** The absorbance as an exact decimal. */
-  readonly absorbance: string;
-  readonly sample: { readonly labNumber: string; readonly sampleNumber: string } | null;
+  /** The absorbance as an exact decimal, or `null` for an overflow (Gen5 `OVRFLW`). */
+  readonly absorbance: string | null;
+  readonly mark: UploadWellMark | null;
 }
 
-/** A measurement that came from an upload: the team's own entered result (S4, S14). */
+/** A measurement that came from an upload: a concentration eduLIMS calculated (S4, S14, #278). */
 export interface UploadMeasurementView {
   readonly measurementId: MeasurementId;
   readonly labNumber: string;
   readonly testId: string;
   readonly value: string;
   readonly recordedAt: string;
+}
+
+/** The test a linked plate measures, as the screen names it. */
+export interface UploadTestView {
+  readonly testId: string;
+  readonly name: string;
+  /** The UCUM code of the unit, if the test has one. */
+  readonly unit: string | null;
 }
 
 /** A stored upload as the lab's members see it; nothing in it is a correct value (Q-SIM-1). */
@@ -94,6 +106,8 @@ export interface UploadView {
   readonly readerSerialNumber: string;
   readonly wavelengthNm: number;
   readonly linkedAt: string | null;
+  /** The test the plate measures, set with the link (#278). */
+  readonly test: UploadTestView | null;
   /** The 96 wells in reading order, A1 to H12. */
   readonly wells: readonly UploadWellView[];
   readonly measurements: readonly UploadMeasurementView[];
@@ -288,12 +302,13 @@ export async function storeGen5Upload(
         readerSerialNumber: reader.serialNumber,
         wavelengthNm: header.wavelengthNm,
         linkedAt: null,
+        test: null,
         wells: checked.wells.map(({ well, row: plateRow, column, absorbance }) => ({
           well,
           row: plateRow,
           column,
           absorbance,
-          sample: null,
+          mark: null,
         })),
         measurements: [],
       },

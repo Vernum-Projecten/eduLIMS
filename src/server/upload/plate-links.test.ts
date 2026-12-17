@@ -11,6 +11,7 @@ import { parseLabId } from "../../lib/simulations.ts";
 import { type Gen5Plate, type PlateWell, type PlateWells, toPlateWells } from "./gen5-layout.ts";
 import { MAX_ERROR_TEXT } from "./limits.ts";
 import {
+  type CheckedWell,
   checkPlateLinks,
   DuplicateLabNumberError,
   ForeignSampleError,
@@ -19,6 +20,11 @@ import {
   type PlateLinkResult,
   type WellLinkInput,
 } from "./plate-links.ts";
+
+/** Returns the sample a checked well was marked as, if it was marked as one. */
+function sampleOf(well: CheckedWell | undefined) {
+  return well?.mark?.role === "sample" ? well.mark.sample : undefined;
+}
 
 function labId(value: string) {
   const id = parseLabId(value);
@@ -118,7 +124,7 @@ describe("a plate without links", () => {
       row: "A",
       column: 1,
       absorbance: "0.0500",
-      sample: null,
+      mark: null,
     });
     expect(wells[95]).toMatchObject({ well: "H12", row: "H", column: 12, absorbance: "1.0000" });
   });
@@ -126,25 +132,30 @@ describe("a plate without links", () => {
 
 describe("the well positions (S4)", () => {
   it.each(["A1", "H12", "A12", "H1"])("accepts the corner %s", (position) => {
-    const wells = wellsOf(check([{ well: position, labNumber: SAMPLE_A1.labNumber }]));
-    expect(wells.find((w) => w.well === position)?.sample).toEqual({
-      id: SAMPLE_A1.id,
-      labNumber: SAMPLE_A1.labNumber,
-      sampleNumber: "S-001",
+    const wells = wellsOf(
+      check([{ well: position, role: "sample" as const, labNumber: SAMPLE_A1.labNumber }]),
+    );
+    expect(wells.find((w) => w.well === position)?.mark).toEqual({
+      role: "sample",
+      sample: { id: SAMPLE_A1.id, labNumber: SAMPLE_A1.labNumber, sampleNumber: "S-001" },
     });
   });
 
   it.each(["A13", "I1", "I01", "A0", "A01", "a1", "H 12", " A1", "", "Z99", "A1\u0000", "Ａ1"])(
     "refuses %j as outside the plate",
     (position) => {
-      expect(refusalsOf(check([{ well: position, labNumber: SAMPLE_A1.labNumber }]))).toEqual([
-        { code: "well_outside_plate", position, index: 0 },
-      ]);
+      expect(
+        refusalsOf(
+          check([{ well: position, role: "sample" as const, labNumber: SAMPLE_A1.labNumber }]),
+        ),
+      ).toEqual([{ code: "well_outside_plate", position, index: 0 }]);
     },
   );
 
   it("cuts a long position to the error text limit", () => {
-    const [refusal] = refusalsOf(check([{ well: "A".repeat(500), labNumber: "" }]));
+    const [refusal] = refusalsOf(
+      check([{ well: "A".repeat(500), role: "sample" as const, labNumber: "" }]),
+    );
     expect(refusal).toEqual({
       code: "well_outside_plate",
       position: "A".repeat(MAX_ERROR_TEXT),
@@ -223,16 +234,20 @@ describe("the bounds of a value (as checkTolerance reads it)", () => {
 
 describe("the number of links (security review of #372)", () => {
   const all96 = () =>
-    plateWells().map(({ well: id }) => ({ well: id, labNumber: SAMPLE_A1.labNumber }));
+    plateWells().map(({ well: id }) => ({
+      well: id,
+      role: "sample" as const,
+      labNumber: SAMPLE_A1.labNumber,
+    }));
 
   it("accepts 96 distinct links", () => {
-    expect(wellsOf(check(all96())).every((w) => w.sample?.id === SAMPLE_A1.id)).toBe(true);
+    expect(wellsOf(check(all96())).every((w) => sampleOf(w)?.id === SAMPLE_A1.id)).toBe(true);
   });
 
   it("refuses 97 links with links_too_many alone", () => {
-    expect(refusalsOf(check([...all96(), { well: "Z99", labNumber: "" }]))).toEqual([
-      { code: "links_too_many", count: 97, limit: MAX_LINKS },
-    ]);
+    expect(
+      refusalsOf(check([...all96(), { well: "Z99", role: "sample" as const, labNumber: "" }])),
+    ).toEqual([{ code: "links_too_many", count: 97, limit: MAX_LINKS }]);
   });
 });
 
@@ -240,32 +255,32 @@ describe("the links to samples (S4, S10, R-06)", () => {
   it("links several wells to one sample (replicates)", () => {
     const wells = wellsOf(
       check([
-        { well: "A1", labNumber: SAMPLE_A1.labNumber },
-        { well: "A2", labNumber: SAMPLE_A1.labNumber },
-        { well: "B1", labNumber: SAMPLE_A2.labNumber },
+        { well: "A1", role: "sample" as const, labNumber: SAMPLE_A1.labNumber },
+        { well: "A2", role: "sample" as const, labNumber: SAMPLE_A1.labNumber },
+        { well: "B1", role: "sample" as const, labNumber: SAMPLE_A2.labNumber },
       ]),
     );
-    expect(wells.filter((w) => w.sample?.id === SAMPLE_A1.id).map((w) => w.well)).toEqual([
+    expect(wells.filter((w) => sampleOf(w)?.id === SAMPLE_A1.id).map((w) => w.well)).toEqual([
       "A1",
       "A2",
     ]);
-    expect(wells.find((w) => w.well === "B1")?.sample?.id).toBe(SAMPLE_A2.id);
+    expect(sampleOf(wells.find((w) => w.well === "B1"))?.id).toBe(SAMPLE_A2.id);
   });
 
   it("refuses a well linked twice, once", () => {
     expect(
       refusalsOf(
         check([
-          { well: "D4", labNumber: SAMPLE_A1.labNumber },
-          { well: "D4", labNumber: SAMPLE_A2.labNumber },
-          { well: "D4", labNumber: SAMPLE_A1.labNumber },
+          { well: "D4", role: "sample" as const, labNumber: SAMPLE_A1.labNumber },
+          { well: "D4", role: "sample" as const, labNumber: SAMPLE_A2.labNumber },
+          { well: "D4", role: "sample" as const, labNumber: SAMPLE_A1.labNumber },
         ]),
       ),
     ).toEqual([{ code: "link_duplicate", well: "D4" }]);
   });
 
   it.each(["", "   "])("refuses an empty lab number %j", (labNumber) => {
-    expect(refusalsOf(check([{ well: "A1", labNumber }]))).toEqual([
+    expect(refusalsOf(check([{ well: "A1", role: "sample" as const, labNumber }]))).toEqual([
       { code: "lab_number_missing", well: "A1" },
     ]);
   });
@@ -288,24 +303,28 @@ describe("the links to samples (S4, S10, R-06)", () => {
     `${good}0`,
     wrongCheck,
   ])("refuses %j, which is no lab number", (labNumber) => {
-    expect(refusalsOf(check([{ well: "A1", labNumber }]))).toEqual([
+    expect(refusalsOf(check([{ well: "A1", role: "sample" as const, labNumber }]))).toEqual([
       { code: "lab_number_invalid", well: "A1" },
     ]);
   });
 
   it("refuses a lab number that names no sample", () => {
-    expect(refusalsOf(check([{ well: "A1", labNumber: withCheckDigit("999999999") }]))).toEqual([
-      { code: "sample_unknown", well: "A1" },
-    ]);
+    expect(
+      refusalsOf(
+        check([{ well: "A1", role: "sample" as const, labNumber: withCheckDigit("999999999") }]),
+      ),
+    ).toEqual([{ code: "sample_unknown", well: "A1" }]);
   });
 
   it("never matches the sample of another lab with the same sample number (S10, R-11)", () => {
-    expect(refusalsOf(check([{ well: "A1", labNumber: SAMPLE_B1.labNumber }]))).toEqual([
-      { code: "sample_unknown", well: "A1" },
-    ]);
-    expect(refusalsOf(check([{ well: "A1", labNumber: SAMPLE_B1.sampleNumber }]))).toEqual([
-      { code: "lab_number_invalid", well: "A1" },
-    ]);
+    expect(
+      refusalsOf(check([{ well: "A1", role: "sample" as const, labNumber: SAMPLE_B1.labNumber }])),
+    ).toEqual([{ code: "sample_unknown", well: "A1" }]);
+    expect(
+      refusalsOf(
+        check([{ well: "A1", role: "sample" as const, labNumber: SAMPLE_B1.sampleNumber }]),
+      ),
+    ).toEqual([{ code: "lab_number_invalid", well: "A1" }]);
   });
 
   it("throws when the caller passes a sample of another lab", () => {
@@ -335,9 +354,9 @@ describe("every refusal together", () => {
       refusalsOf(
         check(
           [
-            { well: "I1", labNumber: SAMPLE_A1.labNumber },
-            { well: "B1", labNumber: "" },
-            { well: "C1", labNumber: SAMPLE_B1.labNumber },
+            { well: "I1", role: "sample" as const, labNumber: SAMPLE_A1.labNumber },
+            { well: "B1", role: "sample" as const, labNumber: "" },
+            { well: "C1", role: "sample" as const, labNumber: SAMPLE_B1.labNumber },
           ],
           { plate: broken },
         ),
@@ -350,5 +369,95 @@ describe("every refusal together", () => {
       { code: "lab_number_missing", well: "B1" },
       { code: "sample_unknown", well: "C1" },
     ]);
+  });
+});
+
+describe("an overflow well (Gen5 OVRFLW; S4, W8)", () => {
+  const withOverflow = plate((wells) =>
+    wells.map((w) => (w.well === "G6" ? { ...w, absorbance: null } : w)),
+  );
+
+  it("passes unlinked, as a well without a value", () => {
+    const result = check(
+      [{ well: "A1", role: "sample" as const, labNumber: SAMPLE_A1.labNumber }],
+      {
+        plate: withOverflow,
+      },
+    );
+    if (!result.ok) throw new Error(`expected wells, got ${JSON.stringify(result.refusals)}`);
+    expect(result.wells.find((w) => w.well === "G6")).toMatchObject({
+      absorbance: null,
+      mark: null,
+    });
+  });
+
+  it("refuses a link to it, since it can never become a measurement", () => {
+    const result = check(
+      [
+        { well: "A1", role: "sample" as const, labNumber: SAMPLE_A1.labNumber },
+        { well: "G6", role: "sample" as const, labNumber: SAMPLE_A2.labNumber },
+      ],
+      { plate: withOverflow },
+    );
+    expect(result).toEqual({ ok: false, refusals: [{ code: "well_overflow", well: "G6" }] });
+  });
+});
+
+describe("blanks and standards (#278)", () => {
+  it("keeps a blank and a standard with its concentration in canonical form", () => {
+    const wells = wellsOf(
+      check([
+        { well: "A1", role: "blank" },
+        { well: "G7", role: "standard", concentration: "02,50" },
+      ]),
+    );
+    expect(wells.find((w) => w.well === "A1")?.mark).toEqual({ role: "blank" });
+    expect(wells.find((w) => w.well === "G7")?.mark).toEqual({
+      role: "standard",
+      concentration: "2.50",
+    });
+  });
+
+  it.each([
+    ["a negative concentration", "-1"],
+    ["text", "two"],
+    ["an empty concentration", ""],
+    ["more than 6 decimals", "0.0000001"],
+    ["more than 9 digits before the point", "1000000000"],
+  ])("refuses a standard with %s", (_, concentration) => {
+    expect(refusalsOf(check([{ well: "G7", role: "standard", concentration }]))).toEqual([
+      { code: "concentration_invalid", well: "G7" },
+    ]);
+  });
+
+  it("refuses a well marked twice, as a blank and a standard", () => {
+    expect(
+      refusalsOf(
+        check([
+          { well: "A1", role: "blank" },
+          { well: "A1", role: "standard", concentration: "1" },
+        ]),
+      ),
+    ).toEqual([{ code: "link_duplicate", well: "A1" }]);
+  });
+
+  it("refuses a blank or a standard on an overflow well (W8)", () => {
+    const withOverflow = plate((wells) =>
+      wells.map((w) => (w.well === "G6" || w.well === "H6" ? { ...w, absorbance: null } : w)),
+    );
+    const result = check(
+      [
+        { well: "G6", role: "blank" },
+        { well: "H6", role: "standard", concentration: "1" },
+      ],
+      { plate: withOverflow },
+    );
+    expect(result).toEqual({
+      ok: false,
+      refusals: [
+        { code: "well_overflow", well: "G6" },
+        { code: "well_overflow", well: "H6" },
+      ],
+    });
   });
 });

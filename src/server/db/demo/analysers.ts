@@ -14,7 +14,20 @@ export interface DemoAnalyser {
   serialNumber: string;
   location: string;
   route: AnalyserRoute;
+  /** Free text in the register, such as the network settings of a direct demo link. */
+  notes?: string;
 }
+
+/**
+ * The settings of the demo's direct cable link to the Afinion 2 (docs/deployment.md, "A direct
+ * link for a demo"): private addresses on their own subnet, apart from any network the host joins.
+ */
+export const AFINION_DEMO_LINK = {
+  hostAddress: "192.168.50.1",
+  analyserAddress: "192.168.50.10",
+  netmask: "255.255.255.0",
+  mllpPort: 2575,
+} as const;
 
 /** The demo register: the analysers the labs of the test set measure on. */
 export const DEMO_ANALYSERS: readonly DemoAnalyser[] = [
@@ -23,6 +36,11 @@ export const DEMO_ANALYSERS: readonly DemoAnalyser[] = [
     serialNumber: "AF2-DEMO-0001",
     location: "Lab A, bench 1",
     route: "hl7_ferrobridge",
+    notes:
+      `Direct demo link: analyser IP ${AFINION_DEMO_LINK.analyserAddress}, netmask ` +
+      `${AFINION_DEMO_LINK.netmask}, gateway ${AFINION_DEMO_LINK.hostAddress}, DHCP off. ` +
+      `Connectivity: protocol HL7, server IP ${AFINION_DEMO_LINK.hostAddress}, port ` +
+      `${AFINION_DEMO_LINK.mllpPort}, results sent on. Receiving application and facility empty.`,
   },
   {
     model: "BioTek Epoch 2",
@@ -54,6 +72,7 @@ export async function seedDemoAnalysers(db: Kysely<DB>): Promise<number> {
         location: analyser.location,
         route: analyser.route,
         status: "in_use",
+        notes: analyser.notes ?? null,
       })),
     )
     .onConflict((oc) => oc.columns(["model", "serial_number"]).doNothing())

@@ -28,7 +28,6 @@ describe("the starter set (#393)", () => {
         material: test.material,
         source: "afinion",
         analyte: test.analyte,
-        calculatedBy: "",
       });
       expect(parsed.source).toEqual({ kind: "afinion", analyte: test.analyte });
     }

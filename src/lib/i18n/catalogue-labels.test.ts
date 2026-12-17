@@ -28,12 +28,7 @@ describe("test catalogue labels (D9, #266)", () => {
 
   it("puts a source's setting in words", () => {
     expect(testSourceDetail({ kind: "afinion", analyte: "CRP" })).toBe("Analyte CRP");
-    expect(testSourceDetail({ kind: "epoch_upload", calculatedBy: "team" })).toBe(
-      "The lab calculates",
-    );
-    expect(testSourceDetail({ kind: "epoch_upload", calculatedBy: "edulims" })).toBe(
-      "eduLIMS calculates",
-    );
+    expect(testSourceDetail({ kind: "epoch_upload" })).toBeNull();
     expect(testSourceDetail({ kind: "manual" })).toBeNull();
   });
 
@@ -56,13 +51,8 @@ describe("test catalogue labels (D9, #266)", () => {
 });
 
 describe("sameSource (D9)", () => {
-  it("treats the Epoch 2 calculator as a setting, and the analyte as part of the source", () => {
-    expect(
-      sameSource(
-        { kind: "epoch_upload", calculatedBy: "team" },
-        { kind: "epoch_upload", calculatedBy: "edulims" },
-      ),
-    ).toBe(true);
+  it("treats the analyte as part of the source", () => {
+    expect(sameSource({ kind: "epoch_upload" }, { kind: "epoch_upload" })).toBe(true);
     expect(
       sameSource({ kind: "afinion", analyte: "CRP" }, { kind: "afinion", analyte: "CRP" }),
     ).toBe(true);
@@ -75,16 +65,10 @@ describe("sameSource (D9)", () => {
 });
 
 describe("lockedTestFields (D9; maintainer 2026-11-19)", () => {
-  it("fixes nothing, then the unit, source and analyte, then the material and calculator too", () => {
+  it("fixes nothing, then the unit, source and analyte, then the material too", () => {
     expect([...lockedTestFields("unused")]).toEqual([]);
     expect([...lockedTestFields("used")]).toEqual(["unit", "source", "analyte"]);
-    expect([...lockedTestFields("running")]).toEqual([
-      "unit",
-      "source",
-      "analyte",
-      "material",
-      "calculatedBy",
-    ]);
+    expect([...lockedTestFields("running")]).toEqual(["unit", "source", "analyte", "material"]);
   });
 });
 

@@ -20,7 +20,6 @@ const FORM: TestForm = {
   material: "blood",
   source: "afinion",
   analyte: " HbA1c ",
-  calculatedBy: "",
 };
 
 function issuePaths(input: unknown): string[] {
@@ -34,9 +33,12 @@ describe("testFormSchema (D9)", () => {
   });
 
   it("names every missing field of an empty form", () => {
-    expect(
-      issuePaths({ name: "", unit: " ", material: "", source: "", analyte: "", calculatedBy: "" }),
-    ).toEqual(["name", "unit", "material", "source"]);
+    expect(issuePaths({ name: "", unit: " ", material: "", source: "", analyte: "" })).toEqual([
+      "name",
+      "unit",
+      "material",
+      "source",
+    ]);
   });
 
   it("takes No unit, an explicit choice, for a dimensionless result (maintainer 2026-11-19)", () => {
@@ -108,9 +110,8 @@ describe("testFormSchema (D9)", () => {
     expect(createTestInput.safeParse({ ...FORM, name: inside("HbA1c") }).success).toBe(false);
   });
 
-  it("requires who calculates for an Epoch 2 test only (S4)", () => {
-    expect(issuePaths({ ...FORM, source: "epoch_upload" })).toEqual(["calculatedBy"]);
-    expect(issuePaths({ ...FORM, source: "epoch_upload", calculatedBy: "team" })).toEqual([]);
+  it("takes an Epoch 2 test with no setting, as eduLIMS calculates it (S4, #278)", () => {
+    expect(issuePaths({ ...FORM, source: "epoch_upload" })).toEqual([]);
   });
 
   it("refuses text over its bound", () => {
@@ -127,7 +128,7 @@ describe("testFormSchema (D9)", () => {
 
 describe("createTestInput and updateTestInput (D9)", () => {
   it("reads an Afinion 2 test as its analyte only", () => {
-    expect(createTestInput.parse({ ...FORM, calculatedBy: "team" })).toEqual({
+    expect(createTestInput.parse(FORM)).toEqual({
       name: "HbA1c",
       unit: "%",
       material: "blood",
@@ -135,10 +136,10 @@ describe("createTestInput and updateTestInput (D9)", () => {
     });
   });
 
-  it("reads an Epoch 2 test as its calculator only (S4)", () => {
-    expect(
-      createTestInput.parse({ ...FORM, source: "epoch_upload", calculatedBy: "edulims" }).source,
-    ).toEqual({ kind: "epoch_upload", calculatedBy: "edulims" });
+  it("reads an Epoch 2 test without a setting (S4)", () => {
+    expect(createTestInput.parse({ ...FORM, source: "epoch_upload" }).source).toEqual({
+      kind: "epoch_upload",
+    });
   });
 
   it("reads No unit as no unit, never an empty string", () => {
@@ -147,9 +148,9 @@ describe("createTestInput and updateTestInput (D9)", () => {
   });
 
   it("reads a test entered by hand without a setting (O8)", () => {
-    expect(
-      createTestInput.parse({ ...FORM, source: "manual", calculatedBy: "team" }).source,
-    ).toEqual({ kind: "manual" });
+    expect(createTestInput.parse({ ...FORM, source: "manual" }).source).toEqual({
+      kind: "manual",
+    });
   });
 
   it("refuses an unknown key, an unknown source and a missing setting", () => {

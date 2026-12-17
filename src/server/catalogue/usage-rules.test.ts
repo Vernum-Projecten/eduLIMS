@@ -59,18 +59,13 @@ describe("a test a simulation uses (D9, #266 acceptance criterion)", () => {
     }
   });
 
-  it("can still switch who calculates and change its name and material (D9)", async () => {
+  it("can still change its name and material (D9)", async () => {
     const ctx = await admin();
     const id = await created(ctx, GLUCOSE);
     usages.set(id, "used");
     const result = await updateTest(ctx, {
       testId: id,
-      test: {
-        ...GLUCOSE,
-        name: "Glucose (fasting)",
-        material: "serum",
-        source: { kind: "epoch_upload", calculatedBy: "edulims" },
-      },
+      test: { ...GLUCOSE, name: "Glucose (fasting)", material: "serum" },
     });
     expect(result).toEqual({ ok: true, testId: id });
   });
@@ -90,17 +85,13 @@ describe("a test a simulation uses (D9, #266 acceptance criterion)", () => {
     expect(page.rows.map((row) => [row.id, row.usage])).toEqual([[id, "used"]]);
   });
 
-  it("lets its material and who calculates change outside a running simulation", async () => {
+  it("lets its material change outside a running simulation", async () => {
     const ctx = await admin();
     const id = await created(ctx, GLUCOSE);
     usages.set(id, "used");
     const result = await updateTest(ctx, {
       testId: id,
-      test: {
-        ...GLUCOSE,
-        material: "serum",
-        source: { kind: "epoch_upload", calculatedBy: "edulims" },
-      },
+      test: { ...GLUCOSE, material: "serum" },
     });
     expect(result).toEqual({ ok: true, testId: id });
   });
@@ -116,18 +107,6 @@ describe("a test a running simulation uses (D9; maintainer 2026-11-19)", () => {
       error: "in_running_simulation",
     });
     expect((await stored(ctx.db, id)).material).toBe("plasma");
-  });
-
-  it("cannot switch who calculates", async () => {
-    const ctx = await admin();
-    const id = await created(ctx, GLUCOSE);
-    usages.set(id, "running");
-    expect(
-      await updateTest(ctx, {
-        testId: id,
-        test: { ...GLUCOSE, source: { kind: "epoch_upload", calculatedBy: "edulims" } },
-      }),
-    ).toEqual({ ok: false, error: "in_running_simulation" });
   });
 
   it("still refuses a unit change as in_use, and accepts a new name", async () => {

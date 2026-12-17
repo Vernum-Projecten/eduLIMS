@@ -74,7 +74,6 @@ export interface CatalogueTests {
   afinion_analyte: string | null;
   created_at: Generated<Timestamp>;
   created_by: string | null;
-  epoch_calculated_by: string | null;
   id: Generated<string>;
   material: string;
   name: string;
@@ -493,14 +492,17 @@ export interface Uploads {
   linked_at: Timestamp | null;
   linked_by: string | null;
   simulation_id: string;
+  test_id: string | null;
   uploaded_at: Generated<Timestamp>;
   uploaded_by: string | null;
   wavelength_nm: number;
 }
 
 export interface UploadWells {
-  absorbance: Numeric;
+  absorbance: Numeric | null;
+  concentration: Numeric | null;
   lab_id: string;
+  role: string | null;
   sample_id: string | null;
   upload_id: string;
   well: string;

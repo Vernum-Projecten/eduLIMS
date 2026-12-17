@@ -8,145 +8,116 @@ import { z } from "zod";
 import { useAppForm } from "@/components/form/app-form";
 import { FOCUSABLE_HEADING } from "@/components/simulations/focus";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { FieldGroup } from "@/components/ui/field";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { m } from "@/i18n/messages";
-import { parseDecimal } from "@/lib/decimal";
+import { calibrate } from "@/lib/calibration";
 import { applyServerRefusal } from "@/lib/forms/server-refusal";
 import {
+  calibrationRefusalItem,
   plateRefusalItem,
-  resultRefusalMessage,
   type UploadErrorItem,
   uploadPlainMessage,
 } from "@/lib/i18n/upload-labels";
 import { formatLabNumber } from "@/lib/lab-number";
-import { plateWells, type WellId } from "@/lib/plate";
+import type { WellId } from "@/lib/plate";
+import {
+  calibrationInput,
+  inReadingOrder,
+  markGroups,
+  markSamples,
+  markStandards,
+  markWells,
+  type PlateMark,
+  type PlateMarks,
+  sentMarks,
+  unmarkedWells,
+} from "@/lib/plate-marks";
 import { unitSymbol } from "@/lib/ucum";
-import { UPLOAD_VALUE_MAX } from "@/lib/uploads";
 import type { LinkGen5Input } from "@/server/upload/schemas";
 import type { UploadOutcome, UploadView } from "@/server/upload/uploads";
+import { CalibrationView } from "./calibration-view";
 import { UploadErrorSummary } from "./error-summary";
-import { PlateTable } from "./plate-table";
+import { groupName, type MarkableSample, MarkGroups, MarkToolbar } from "./mark-controls";
+import { PlateGrid } from "./plate-grid";
 
-/** A test the team calculates from the plate for a sample (D9, S4). */
-export interface CalculatedTest {
+/** An Epoch 2 test of the lab's requests, with the samples whose request names it (#278). */
+export interface PlateTest {
   readonly testId: string;
   readonly name: string;
   readonly unit: string | null;
+  readonly samples: readonly MarkableSample[];
 }
 
-/** A sample of the team's own lab a well can hold, with the tests the team calculates for it. */
-export interface LinkableSample {
-  readonly labNumber: string;
-  readonly sampleNumber: string;
-  readonly tests: readonly CalculatedTest[];
+/** Returns the wells Gen5 marked as an overflow (`OVRFLW`): they hold no value (W8). */
+function overflowWells(view: UploadView): WellId[] {
+  return view.wells.filter((well) => well.absorbance === null).map((well) => well.well);
 }
 
-// NOTE: #461; a compact select, so twelve wells fit side by side on a laptop screen.
-const PLATE_SELECT =
-  "w-full [&_select]:pr-6 [&_select]:pl-1.5 [&_select]:text-xs [&_svg]:right-1.5 [&_svg]:size-3.5";
-
-/** The key of one entered result in the form's values. */
-function resultKey(labNumber: string, testId: string): string {
-  return `r${labNumber}_${testId}`;
+/** Names the overflow wells of the plate and what the team can do (S4, W8). */
+function OverflowNotice({ view }: Readonly<{ view: UploadView }>) {
+  const wells = overflowWells(view);
+  if (wells.length === 0) return null;
+  return (
+    <Alert>
+      <TriangleAlertIcon aria-hidden="true" />
+      <AlertTitle>{m.upload_overflow_title()}</AlertTitle>
+      <AlertDescription>{m.upload_overflow_body({ wells: wells.join(", ") })}</AlertDescription>
+    </Alert>
+  );
 }
 
-const linkFormSchema = z.object({
-  links: z.record(z.string(), z.string()),
-  results: z.record(
-    z.string(),
-    z
-      .string()
-      .trim()
-      .max(UPLOAD_VALUE_MAX, { error: () => m.upload_error_value_invalid() })
-      .refine((value) => value === "" || parseDecimal(value) !== null, {
-        error: () => m.upload_error_value_invalid(),
-      }),
-  ),
-});
-type LinkForm = z.input<typeof linkFormSchema>;
+/** Returns the absorbance of every well, `null` for an overflow. */
+function absorbances(view: UploadView): Map<WellId, string | null> {
+  return new Map(view.wells.map((well) => [well.well, well.absorbance]));
+}
 
-/** Returns the lab numbers linked in `links`, each with its wells in reading order. */
-function linkedWells(links: Readonly<Record<string, string>>): Map<string, WellId[]> {
-  const linked = new Map<string, WellId[]>();
-  for (const { well } of plateWells()) {
-    const labNumber = links[well];
-    if (labNumber) linked.set(labNumber, [...(linked.get(labNumber) ?? []), well]);
-  }
-  return linked;
+/** Returns each marked sample's number on the plate, 1 for the first in reading order. */
+function sampleIndexOf(marks: PlateMarks): Map<string, number> {
+  return new Map(
+    markGroups(marks).flatMap((group) =>
+      group.role === "sample" ? [[group.labNumber, group.index] as const] : [],
+    ),
+  );
 }
 
 /**
- * The links of a stored plate (S4): per well the sample of the team's own lab it holds, and per
- * linked sample the result of each test the team calculates, beside its wells. Before the team
- * saves, it reads that links and results are final (owner decision on #400). Every refusal is
- * listed in the error summary, which takes the focus.
+ * Marking a stored plate (S4, #278): the team names the test the plate measures, selects wells
+ * and marks them as blanks, standards with their concentration, or samples. eduLIMS draws the
+ * calibration line and calculates each sample's concentration as the team marks, and the server
+ * calculates it again when the team saves. Before saving, the team reads that the marks are
+ * final (owner decision on #400). Every refusal is listed in the error summary.
  */
 export function PlateLinkForm({
   view,
-  samples,
+  tests,
   headingId,
   onLink,
   onLinked,
+  onAnnounce,
 }: Readonly<{
   view: UploadView;
-  samples: readonly LinkableSample[];
+  tests: readonly PlateTest[];
   headingId: string;
   onLink: (input: Omit<LinkGen5Input, "labId" | "uploadId">) => Promise<UploadOutcome<UploadView>>;
   onLinked: (view: UploadView) => void;
+  onAnnounce: (text: string) => void;
 }>) {
   const [summary, setSummary] = useState<readonly UploadErrorItem[] | null>(null);
-  const defaults: LinkForm = {
-    links: Object.fromEntries(plateWells().map(({ well }) => [well, ""])),
-    results: Object.fromEntries(
-      samples.flatMap((sample) =>
-        sample.tests.map((test) => [resultKey(sample.labNumber, test.testId), ""]),
-      ),
-    ),
-  };
+  const [marks, setMarks] = useState<PlateMarks>(new Map());
+  const [selected, setSelected] = useState<ReadonlySet<WellId>>(new Set());
+  const overflow = new Set(overflowWells(view));
   const form = useAppForm({
-    defaultValues: defaults,
+    defaultValues: { testId: tests.length === 1 ? (tests[0]?.testId ?? "") : "" },
     validationLogic: revalidateLogic(),
-    validators: { onDynamic: linkFormSchema },
+    validators: {
+      onDynamic: z.object({
+        testId: z.string().min(1, { error: () => m.upload_test_required() }),
+      }),
+    },
     onSubmit: async ({ value, formApi }) => {
       setSummary(null);
-      const linked = linkedWells(value.links);
-      if (linked.size === 0) {
-        applyServerRefusal(formApi, { form: m.upload_link_none() });
-        return;
-      }
-      const links = plateWells().flatMap(({ well }) => {
-        const labNumber = value.links[well];
-        return labNumber ? [{ well, labNumber }] : [];
-      });
-      const sent = samples.flatMap((sample) =>
-        linked.has(sample.labNumber)
-          ? sample.tests.flatMap((test) => {
-              const entered = value.results[resultKey(sample.labNumber, test.testId)]?.trim();
-              return entered
-                ? [
-                    {
-                      sample,
-                      test,
-                      labNumber: sample.labNumber,
-                      testId: test.testId,
-                      value: entered,
-                    },
-                  ]
-                : [];
-            })
-          : [],
-      );
       let outcome: UploadOutcome<UploadView>;
       try {
-        outcome = await onLink({
-          links,
-          results: sent.map(({ labNumber, testId, value: entered }) => ({
-            labNumber,
-            testId,
-            value: entered,
-          })),
-        });
+        outcome = await onLink({ testId: value.testId, wells: sentMarks(marks) });
       } catch {
         // NOTE: WCAG 3.3.1; a failed request is a refusal at the top of the form, never silent.
         applyServerRefusal(formApi, { form: uploadPlainMessage(null) });
@@ -157,30 +128,18 @@ export function PlateLinkForm({
         return;
       }
       switch (outcome.error) {
-        case "plate_refused": {
-          const sampleOf = (well: string) => {
-            const labNumber = value.links[well];
-            return labNumber ? formatLabNumber(labNumber) : null;
-          };
-          setSummary(outcome.refusals.map((refusal) => plateRefusalItem(refusal, sampleOf)));
-          return;
-        }
-        case "results_refused":
+        case "plate_refused":
           setSummary(
-            outcome.refusals.map(({ code, index }) => {
-              const result = sent[index];
-              return {
-                where: result
-                  ? m.upload_result_label({
-                      test: result.test.name,
-                      sample: result.sample.sampleNumber,
-                    })
-                  : m.upload_error_where_plate(),
-                value: result ? result.value : null,
-                message: resultRefusalMessage(code),
-              };
-            }),
+            outcome.refusals.map((refusal) =>
+              plateRefusalItem(refusal, (well) => {
+                const mark = marks.get(well as WellId);
+                return mark?.role === "sample" ? formatLabNumber(mark.labNumber) : null;
+              }),
+            ),
           );
+          return;
+        case "calibration_refused":
+          setSummary(outcome.refusals.map(calibrationRefusalItem));
           return;
         case "file_refused":
           applyServerRefusal(formApi, { form: uploadPlainMessage(null) });
@@ -190,37 +149,122 @@ export function PlateLinkForm({
       }
     },
   });
-  const linkedText = useStore(form.store, (state) =>
-    [...linkedWells(state.values.links)]
-      .map(([labNumber, wells]) => `${labNumber}:${wells.join(",")}`)
-      .join(";"),
+  const testId = useStore(form.store, (state) => state.values.testId);
+  const test = tests.find((t) => t.testId === testId) ?? null;
+  const unit = test?.unit ? unitSymbol(test.unit) : "";
+  const sampleNumbers = new Map(
+    tests.flatMap((t) => t.samples.map((s) => [s.labNumber, s.sampleNumber] as const)),
   );
-  const linked = new Map(
-    linkedText === ""
-      ? []
-      : linkedText.split(";").map((entry) => {
-          const [labNumber = "", wells = ""] = entry.split(":");
-          return [labNumber, wells.split(",")] as const;
-        }),
-  );
-  const withTests = samples.filter(
-    (sample) => sample.tests.length > 0 && linked.has(sample.labNumber),
-  );
+  const groups = markGroups(marks);
+  const result = calibrate(calibrationInput(absorbances(view), marks));
+
+  function onSelect(wells: readonly WellId[], mode: "toggle" | "add") {
+    const next = new Set(selected);
+    if (mode === "toggle") {
+      for (const well of wells) {
+        if (next.has(well)) next.delete(well);
+        else next.add(well);
+      }
+    } else if (wells.every((well) => next.has(well))) {
+      for (const well of wells) next.delete(well);
+    } else for (const well of wells) next.add(well);
+    setSelected(next);
+  }
+
+  function onMark(mark: PlateMark | null) {
+    const chosen = inReadingOrder(selected);
+    if (chosen.length === 0) {
+      onAnnounce(m.upload_select_first());
+      return;
+    }
+    const usable = chosen.filter((well) => !overflow.has(well));
+    const skipped = chosen.filter((well) => overflow.has(well));
+    const next = markWells(marks, usable, mark);
+    setMarks(next);
+    setSelected(new Set());
+    const marked = usable.join(", ");
+    const what =
+      mark === null
+        ? m.upload_status_unmarked({ wells: marked })
+        : m.upload_status_marked({
+            wells: marked,
+            mark:
+              mark.role === "sample"
+                ? groupName(
+                    {
+                      role: "sample",
+                      labNumber: mark.labNumber,
+                      index: sampleIndexOf(next).get(mark.labNumber) ?? 0,
+                      wells: [],
+                    },
+                    sampleNumbers,
+                  )
+                : groupName({ ...mark, wells: [] }, sampleNumbers),
+          });
+    onAnnounce(
+      skipped.length === 0
+        ? what
+        : `${what} ${m.upload_overflow_skipped({ wells: skipped.join(", ") })}`,
+    );
+  }
+
+  function onMarkStandards(standards: ReadonlyMap<WellId, string>) {
+    const usable = new Map([...standards].filter(([well]) => !overflow.has(well)));
+    const skipped = [...standards.keys()].filter((well) => overflow.has(well));
+    setMarks(markStandards(marks, usable));
+    setSelected(new Set());
+    const what = m.upload_status_standards({ count: String(usable.size) });
+    onAnnounce(
+      skipped.length === 0
+        ? what
+        : `${what} ${m.upload_overflow_skipped({ wells: skipped.join(", ") })}`,
+    );
+  }
+
+  function onMarkSamples(samples: ReadonlyMap<WellId, string>) {
+    const usable = new Map([...samples].filter(([well]) => !overflow.has(well)));
+    const skipped = [...samples.keys()].filter((well) => overflow.has(well));
+    setMarks(markSamples(marks, usable));
+    setSelected(new Set());
+    const what = m.upload_status_samples({
+      wells: String(usable.size),
+      samples: String(new Set(usable.values()).size),
+    });
+    onAnnounce(
+      skipped.length === 0
+        ? what
+        : `${what} ${m.upload_overflow_skipped({ wells: skipped.join(", ") })}`,
+    );
+  }
+
+  function onMarkRestBlank() {
+    const rest = unmarkedWells(marks, absorbances(view));
+    setMarks(markWells(marks, rest, { role: "blank" }));
+    setSelected(new Set());
+    onAnnounce(m.upload_status_rest_blank({ count: String(rest.length) }));
+  }
+
+  function onRemove(wells: readonly WellId[], name: string) {
+    setMarks(markWells(marks, wells, null));
+    onAnnounce(m.upload_status_group_removed({ group: name }));
+  }
+
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+    <section aria-labelledby={headingId} className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h2 id={headingId} tabIndex={-1} className={FOCUSABLE_HEADING}>
           {m.upload_plate_heading()}
         </h2>
         <p className="text-muted-foreground">{m.upload_plate_description()}</p>
       </div>
-      {samples.length === 0 ? (
+      {tests.length === 0 ? (
         <Alert>
           <TriangleAlertIcon aria-hidden="true" />
-          <AlertTitle>{m.upload_no_samples_title()}</AlertTitle>
-          <AlertDescription>{m.upload_no_samples_body()}</AlertDescription>
+          <AlertTitle>{m.upload_no_tests_title()}</AlertTitle>
+          <AlertDescription>{m.upload_no_tests_body()}</AlertDescription>
         </Alert>
       ) : null}
+      <OverflowNotice view={view} />
       {summary === null ? null : (
         <UploadErrorSummary title={m.upload_link_errors_title()} items={summary} />
       )}
@@ -235,80 +279,52 @@ export function PlateLinkForm({
       >
         <form.AppForm>
           <form.FormErrors />
-          <PlateTable
+          <form.AppField name="testId">
+            {(field) => (
+              <field.SelectField
+                label={m.upload_test_label()}
+                description={m.upload_test_help()}
+                placeholder={m.upload_test_placeholder()}
+                className="max-w-md"
+                options={tests.map((t) => ({
+                  value: t.testId,
+                  label: t.unit ? `${t.name} (${unitSymbol(t.unit)})` : t.name,
+                }))}
+              />
+            )}
+          </form.AppField>
+          <p className="text-muted-foreground text-sm">{m.upload_select_hint()}</p>
+          <PlateGrid
             view={view}
-            renderWell={(well, absorbanceId) => (
-              <form.AppField name={`links.${well}`}>
-                {(field) => (
-                  <NativeSelect
-                    size="sm"
-                    className={PLATE_SELECT}
-                    aria-label={m.upload_well_sample_label({ well })}
-                    aria-describedby={absorbanceId}
-                    value={field.state.value}
-                    onBlur={field.handleBlur}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                  >
-                    <NativeSelectOption value="">
-                      {m.upload_well_no_sample_short()}
-                    </NativeSelectOption>
-                    {samples.map((sample) => (
-                      <NativeSelectOption key={sample.labNumber} value={sample.labNumber}>
-                        {m.results_sample_option({
-                          sample: sample.sampleNumber,
-                          labNumber: formatLabNumber(sample.labNumber),
-                        })}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                )}
-              </form.AppField>
-            )}
+            marks={marks}
+            sampleIndex={sampleIndexOf(marks)}
+            selection={{ selected, onSelect }}
           />
-          <section aria-labelledby="upload-results-heading" className="flex flex-col gap-3">
-            <h3 id="upload-results-heading" className="font-semibold">
-              {m.upload_results_heading()}
-            </h3>
-            {withTests.length === 0 ? (
-              <p className="text-muted-foreground">{m.upload_results_none()}</p>
-            ) : (
-              <>
-                <p className="text-muted-foreground">{m.upload_results_description()}</p>
-                <FieldGroup>
-                  {withTests.flatMap((sample) =>
-                    sample.tests.map((test) => {
-                      const wells = (linked.get(sample.labNumber) ?? []).join(", ");
-                      return (
-                        <form.AppField
-                          key={resultKey(sample.labNumber, test.testId)}
-                          name={`results.${resultKey(sample.labNumber, test.testId)}`}
-                        >
-                          {(field) => (
-                            <field.TextField
-                              label={m.upload_result_label({
-                                test: test.name,
-                                sample: sample.sampleNumber,
-                              })}
-                              description={
-                                test.unit
-                                  ? m.upload_result_help_unit({
-                                      unit: unitSymbol(test.unit),
-                                      wells,
-                                    })
-                                  : m.upload_result_help({ wells })
-                              }
-                              inputMode="decimal"
-                              autoComplete="off"
-                            />
-                          )}
-                        </form.AppField>
-                      );
-                    }),
-                  )}
-                </FieldGroup>
-              </>
-            )}
-          </section>
+          <MarkToolbar
+            key={testId}
+            selected={inReadingOrder(selected)}
+            samples={test?.samples ?? []}
+            unit={unit}
+            onMark={onMark}
+            onMarkStandards={onMarkStandards}
+            onMarkSamples={onMarkSamples}
+            onMarkRestBlank={onMarkRestBlank}
+            marked={
+              new Set(
+                [...marks.values()].flatMap((mark) =>
+                  mark.role === "sample" ? [mark.labNumber] : [],
+                ),
+              )
+            }
+            onClear={() => setSelected(new Set())}
+          />
+          <MarkGroups groups={groups} sampleNumbers={sampleNumbers} onRemove={onRemove} />
+          <CalibrationView
+            result={result}
+            groups={groups}
+            unit={test?.unit ?? null}
+            sampleNumbers={sampleNumbers}
+          />
           <Alert>
             <TriangleAlertIcon aria-hidden="true" />
             <AlertTitle>{m.upload_final_title()}</AlertTitle>
@@ -325,35 +341,53 @@ export function PlateLinkForm({
   );
 }
 
-/** The plate of a linked upload, read only: per well the sample it holds, or none. */
+/** Returns the marks a stored plate holds. */
+function storedMarks(view: UploadView): PlateMarks {
+  const marks = new Map<WellId, PlateMark>();
+  for (const { well, mark } of view.wells) {
+    if (mark?.role === "sample") marks.set(well, { role: "sample", labNumber: mark.labNumber });
+    else if (mark) marks.set(well, mark);
+  }
+  return marks;
+}
+
+/**
+ * A linked plate, read only (S4, #278): its marks, its test, the calibration line and the
+ * concentrations eduLIMS calculated from them, as they were saved.
+ */
 export function LinkedPlate({
   view,
   headingId,
 }: Readonly<{ view: UploadView; headingId: string }>) {
-  const byWell = new Map(view.wells.map((well) => [well.well, well.sample]));
+  const marks = storedMarks(view);
+  const groups = markGroups(marks);
+  const sampleNumbers = new Map(
+    view.wells.flatMap(({ mark }) =>
+      mark?.role === "sample" ? [[mark.labNumber, mark.sampleNumber] as const] : [],
+    ),
+  );
+  const result = calibrate(calibrationInput(absorbances(view), marks));
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+    <section aria-labelledby={headingId} className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h2 id={headingId} tabIndex={-1} className={FOCUSABLE_HEADING}>
           {m.upload_linked_title()}
         </h2>
-        <p className="text-muted-foreground">{m.upload_linked_body()}</p>
+        <p className="text-muted-foreground">
+          {view.test
+            ? m.upload_linked_body({
+                test: view.test.name,
+              })
+            : m.upload_linked_body({ test: "" })}
+        </p>
       </div>
-      <PlateTable
-        view={view}
-        renderWell={(well) => {
-          const sample = byWell.get(well);
-          return (
-            <span className="break-words text-xs">
-              {sample
-                ? m.results_sample_option({
-                    sample: sample.sampleNumber,
-                    labNumber: formatLabNumber(sample.labNumber),
-                  })
-                : m.upload_well_no_sample()}
-            </span>
-          );
-        }}
+      <PlateGrid view={view} marks={marks} sampleIndex={sampleIndexOf(marks)} />
+      <MarkGroups groups={groups} sampleNumbers={sampleNumbers} />
+      <CalibrationView
+        result={result}
+        groups={groups}
+        unit={view.test?.unit ?? null}
+        sampleNumbers={sampleNumbers}
       />
     </section>
   );

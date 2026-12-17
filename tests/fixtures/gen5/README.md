@@ -12,6 +12,7 @@ layout they follow is the contract in `docs/gen5-export.md`.
 |---|---|
 | `epoch2-endpoint-750nm-air.xlsx` | A real export a teacher supplied on 2026-11-19: one sheet, the header block and a 96-well grid (rows A to H, columns 1 to 12) of an absorbance endpoint read at 750 nm of an empty plate, so every value is the absorbance of air. Gen5 3.11.19, reader type Epoch 2. |
 | `epoch2-endpoint-450nm-gradient.xlsx` | An invented plate in the same layout: a 450 nm read whose absorbance rises from 0.05 in A1 to 2.13 in H12, so calculation work has values across a realistic range. Built by `xlsx-builder.ts`; the entries are stored, not deflated, so the bytes are the same on every Node runtime. |
+| `epoch2-endpoint-450nm-calibration.xlsx` | An invented calibration plate (#278): blanks in A1 to A3, standards of 0, 2, 4, 6, 8 and 10 in duplicate in rows G and H, a sample in B1 to B3 that reads 5.0 on the line and one in C1 above the standards. Built by `xlsx-builder.ts`, stored, not deflated. |
 
 The owner cleared the first file for the repository on 2026-11-19, because it
 holds no sample and no result of a simulation. Three values that named a
@@ -52,7 +53,7 @@ hide it.
 | No grid | a good sheet without rows 24 to 32 |
 | A grid that is not 8 by 12 | a 13th column, a 9th row, or only 7 rows |
 | An empty well | a good sheet without the value in C3 |
-| A value that is not a number | `OVRFLW` in H12 |
+| A value that is not a number | `n/a` in H12 (Gen5's overflow mark `OVRFLW` is valid) |
 | Two wavelengths | `Wavelengths:  450, 750` |
 | A kinetic read | `Absorbance Kinetic` |
 | Another plate type | `384 WELL PLATE` |

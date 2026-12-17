@@ -168,3 +168,5 @@ test-results/
 !/config/ferroehr.toml.example
 /backups/
 
+# Raw analyser messages captured by scripts/dev/afinion-listener.py: real serial numbers.
+.captures/
