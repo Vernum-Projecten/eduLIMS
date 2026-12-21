@@ -33,7 +33,7 @@ ARG OUTPUT=source
 # ── build: install with the lockfile, build, and deploy the production tree ──
 # The official Node.js image at the exact version in .node-version, pinned by
 # index digest. Dependabot (docker ecosystem) proposes the bumps.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:26.13.1-trixie@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS build
 
 # Node.js 25 removed corepack, so pnpm comes from the npm registry at the
 # exact version package.json names in `packageManager`, checked against the
